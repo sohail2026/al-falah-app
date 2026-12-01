@@ -3,7 +3,8 @@
 // Al-Falah Islamic Social Development Council
 // দিউপাড়া পূর্বপাড়া, পূর্বধলা, নেত্রকোণা | প্রতিষ্ঠিত ২০২৬
 // Stack: Node.js + Express + PostgreSQL (Neon / hosted Postgres)
-// Auth: ফোন নম্বর বা Gmail + OTP (কোনো পাসওয়ার্ড নেই)
+// Auth: ফোন নম্বর বা Gmail + OTP (প্রথমবার) + ৪ সংখ্যার PIN (পরের বার থেকে PIN-ই লগইন)
+// v1.1: সিরিয়াল অর্ডার, মোট হিসাব, PIN লগইন, আয়/ব্যয় আলাদা, মাসের সীমা, ব্যাকআপ
 // Roles: super_admin / committee / member
 // প্রথম রেজিস্টার করা ব্যবহারকারী স্বয়ংক্রিয়ভাবে Super Admin হয়।
 //
@@ -187,7 +188,7 @@ const NOV_INCOME = [
   ['Shofiqul Akondo', 100, 'ব্যক্তিগত অনুদান'],
   ['F A Faruk', 100, 'ব্যক্তিগত অনুদান'],
   ['Mahadi Hasan Naeem', 200, 'ব্যক্তিগত অনুদান'],
-  ['মহল্লা থেকে চাঁদা কালেকশন', 1400, 'মহল্লা চাঁদা কালেকশন'],
+  ['চাউল কালেকশন', 1400, 'চাউল কালেকশন'],
 ];
 const NOV_EXPENSE = [
   ['ইমাম সাহেবের বেতন', 3000, 'ইমাম সাহেবের বেতন'],
@@ -281,21 +282,115 @@ const SCHEMA = [
 )`,
 ];
 
+// ---------------- v1.1 migration (লাইভ DB-তে নিরাপদ, idempotent) ----------------
+// লেজারের ইংরেজি দাতার নাম → তালিকার বাংলা নাম (নভেম্বর ২০২৬-এর অনুদান মেলাতে)
+const DONOR_MAP = {
+  'Safaeat Alam': 'শাফায়েত আলম',
+  'Tahsan Ahmad Sohel': 'তাহসান আহমেদ সোহেল',
+  'HM Shamim Hasan': 'মোঃ শামীম মিয়া',
+  'Amdadul Hok': 'এমদাদুল মিয়া',
+  'Shofiqul Islam': 'শফিকুল ইসলাম',
+  'Khairul Islam': 'মোঃ খাইরুল আকন্দ',
+  'Harun Akondo': 'হারুন মিয়া',
+  'Shofiqul Akondo': 'শরীফ আকন্দ',
+  'F A Faruk': 'ফারুক মিয়া',
+  'Mahadi Hasan Naeem': 'মাহাদি হাসান নাঈম',
+};
+// চাউল কালেকশনের মতো সমষ্টিগত এন্ট্রি কোনো ব্যক্তির দান নয় — মেলানো যাবে না
+const NON_PERSON_ENTRIES = new Set(['চাউল কালেকশন', 'মহল্লা থেকে চাঁদা কালেকশন', 'মহল্লা চাঁদা কালেকশন']);
+
+async function addColumn(table, column, type) {
+  try { await q(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${type}`); }
+  catch (e) { try { await q(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`); } catch (_) {} }
+}
+
+async function migrateV11() {
+  await addColumn('users', 'seq', 'INTEGER');
+  await addColumn('users', 'pin_hash', 'TEXT');
+  // পোস্টারের সিরিয়াল নম্বর (আগের ডাটায় seq বসানো)
+  for (let i = 0; i < SEED_MEMBERS.length; i++) {
+    await q(`UPDATE users SET seq=$2 WHERE name=$1 AND (seq IS NULL OR seq <> $2)`, [SEED_MEMBERS[i][0], i + 1]).catch(() => {});
+  }
+  // "মহল্লা থেকে চাঁদা কালেকশন" → "চাউল কালেকশন" (আগের সারি ঠিক করা, ডুপ্লিকেট নয়)
+  await q(`UPDATE categories SET name='চাউল কালেকশন' WHERE name='মহল্লা চাঁদা কালেকশন'`).catch(() => {});
+  await q(`UPDATE ledger SET category='চাউল কালেকশন' WHERE category='মহল্লা চাঁদা কালেকশন'`).catch(() => {});
+  await q(`UPDATE ledger SET person_name='চাউল কালেকশন' WHERE person_name='মহল্লা থেকে চাঁদা কালেকশন'`).catch(() => {});
+}
+
+// একজন সদস্য সব মিলিয়ে কত দিয়েছেন (পরিশোধ হওয়া চাঁদা + লেজারের আয়, নাম মিলিয়ে)
+// ড্যাশবোর্ডের মোটে এর কোনো প্রভাব নেই — ড্যাশবোর্ড শুধু লেজারের যোগফল দেখায় (একবারই গোনা হয়)।
+async function computeTotals() {
+  const dues = await q(`SELECT user_id, member_name, COALESCE(SUM(amount),0) s FROM dues WHERE status='পরিশোধ' GROUP BY user_id, member_name`);
+  const led = await q(`SELECT person_name, COALESCE(SUM(amount),0) s FROM ledger WHERE kind='income' GROUP BY person_name`);
+  const users = await q(`SELECT id, name FROM users`);
+  const byName = new Map(users.rows.map((u) => [u.name, u.id]));
+  const byId = new Map();
+  const unattributed = [];
+  for (const r of dues.rows) {
+    const id = r.user_id || byName.get(r.member_name);
+    if (id) byId.set(id, (byId.get(id) || 0) + Number(r.s));
+  }
+  for (const r of led.rows) {
+    if (!r.person_name || NON_PERSON_ENTRIES.has(r.person_name)) continue;
+    const amt = Number(r.s);
+    const id = byName.get(DONOR_MAP[r.person_name] || r.person_name);
+    if (id) byId.set(id, (byId.get(id) || 0) + amt);
+    else unattributed.push({ name: r.person_name, total: amt });
+  }
+  return { byId, unattributed };
+}
+
+// কোনো মাসে একজন কত দিয়েছেন (চাঁদা + ওই মাসের লেজার আয়)
+async function monthTotals(month, year) {
+  const dues = await q(`SELECT user_id, member_name, COALESCE(SUM(amount),0) s FROM dues WHERE month=$1 AND year=$2 AND status='পরিশোধ' GROUP BY user_id, member_name`, [month, year]);
+  const led = await q(`SELECT person_name, COALESCE(SUM(amount),0) s FROM ledger WHERE kind='income' AND month=$1 AND year=$2 GROUP BY person_name`, [month, year]);
+  const users = await q(`SELECT id, name FROM users`);
+  const byName = new Map(users.rows.map((u) => [u.name, u.id]));
+  const byId = new Map();
+  const donors = new Map();
+  for (const r of dues.rows) {
+    const id = r.user_id || byName.get(r.member_name);
+    if (id) byId.set(id, (byId.get(id) || 0) + Number(r.s));
+  }
+  for (const r of led.rows) {
+    if (!r.person_name || NON_PERSON_ENTRIES.has(r.person_name)) continue;
+    const amt = Number(r.s);
+    const id = byName.get(DONOR_MAP[r.person_name] || r.person_name);
+    if (id) byId.set(id, (byId.get(id) || 0) + amt);
+    else donors.set(r.person_name, (donors.get(r.person_name) || 0) + amt);
+  }
+  return { byId, donors: [...donors.entries()].map(([name, total]) => ({ name, total })) };
+}
+
+// সদস্য কি সব মাস দেখতে পারবে? (শুধু Super Admin ও কমিটি = মডারেটর)
+const canViewAll = (u) => u.role === 'super_admin' || u.role === 'committee';
+function forcedMonth(req) {
+  const now = new Date();
+  if (canViewAll(req.user)) {
+    const m = parseInt(req.query.month, 10), y = parseInt(req.query.year, 10);
+    if (m >= 1 && m <= 12 && y >= 2026) return { month: m, year: y };
+    return { month: now.getMonth() + 1, year: now.getFullYear() };
+  }
+  // সাধারণ সদস্য: শুধু চলতি মাস (সার্ভারেই জোর করা)
+  return { month: now.getMonth() + 1, year: now.getFullYear() };
+}
+
 async function seed() {
   const flag = await q(`SELECT value FROM settings WHERE key='seeded_v1'`).catch(() => ({ rows: [] }));
   if (flag.rows.length) return;
-  // ৮৫ জন সদস্য (login_id NULL = এখনো রেজিস্টার করেনি)
-  for (const [name, category, post, role] of SEED_MEMBERS) {
+  // ৮৫ জন সদস্য (login_id NULL = এখনো রেজিস্টার করেনি), পোস্টারের সিরিয়াল (seq) সহ
+  for (let i = 0; i < SEED_MEMBERS.length; i++) {
+    const [name, category, post, role] = SEED_MEMBERS[i];
     await q(
-      `INSERT INTO users (name, category, post, role, monthly_payer)
-       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (name) DO NOTHING`,
-      [name, category, post, role, MONTHLY_PAYERS.includes(name)]
+      `INSERT INTO users (name, category, post, role, monthly_payer, seq)
+       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (name) DO NOTHING`,
+      [name, category, post, role, MONTHLY_PAYERS.includes(name), i + 1]
     ).catch(async () => {
       // pg-mem-এ UNIQUE(name) না থাকলে নাম ধরে ডুপ্লিকেট রোধ করি
       const ex = await q(`SELECT id FROM users WHERE name=$1`, [name]);
       if (!ex.rows.length) {
-        await q(`INSERT INTO users (name, category, post, role, monthly_payer) VALUES ($1,$2,$3,$4,$5)`,
-          [name, category, post, role, MONTHLY_PAYERS.includes(name)]);
+        await q(`INSERT INTO users (name, category, post, role, monthly_payer, seq) VALUES ($1,$2,$3,$4,$5,$6)`,
+          [name, category, post, role, MONTHLY_PAYERS.includes(name), i + 1]);
       }
     });
   }
@@ -318,7 +413,7 @@ async function seed() {
   // খরচ/আয়ের খাত
   const cats = [
     ['ইমাম সাহেবের বেতন', 'expense'], ['বিদ্যুৎ বিল', 'expense'], ['আইপিএস কেনা', 'expense'],
-    ['ব্যক্তিগত অনুদান', 'income'], ['মহল্লা চাঁদা কালেকশন', 'income'], ['মাসিক চাঁদা', 'income'],
+    ['ব্যক্তিগত অনুদান', 'income'], ['চাউল কালেকশন', 'income'], ['মাসিক চাঁদা', 'income'],
   ];
   for (const [name, kind] of cats) {
     await q(`INSERT INTO categories (name, kind) VALUES ($1,$2) ON CONFLICT (name) DO NOTHING`, [name, kind])
@@ -351,6 +446,7 @@ async function initDb() {
   if (!pool) return;
   try {
     for (const s of SCHEMA) await q(s);
+    await migrateV11();
     await seed();
     dbReady = true;
     console.log('[db] ready');
@@ -400,6 +496,7 @@ const adminOnly = (req, res, next) => {
   next();
 };
 function publicMember(u, isAdmin) {
+  // v1 নিয়ম বহাল: ফোন নম্বর শুধু Super Admin দেখেন; অন্যরা শুধু নাম ও প্রোফাইল ছবি দেখেন।
   const o = { id: u.id, name: u.name, photo: u.photo, category: u.category, post: u.post, role: u.role, monthly_payer: u.monthly_payer, monthly_amount: u.monthly_amount };
   if (isAdmin) { o.phone = u.phone; o.email = u.email; o.login_id = u.login_id; }
   return o;
@@ -450,10 +547,18 @@ app.post('/api/auth/verify-otp', needDb, async (req, res) => {
     await q(`UPDATE otps SET used=TRUE WHERE id=$1`, [o.id]);
     const existing = await q(`SELECT * FROM users WHERE login_id=$1`, [login_id]);
     if (existing.rows.length) {
+      const user = existing.rows[0];
+      // v1.1: পিন সেট না থাকলে (v1-এ রেজিস্টার করা ব্যবহারকারী) — OTP-তে একবার যাচাই করে পিন সেট করতে হবে
+      if (!user.pin_hash) {
+        const token = crypto.randomBytes(32).toString('hex');
+        await q(`INSERT INTO reg_tokens (token, login_id, expires_at) VALUES ($1,$2, NOW() + INTERVAL '30 minutes')`,
+          [token, login_id]);
+        return res.json({ ok: true, registered: true, needs_pin: true, reg_token: token });
+      }
       const token = crypto.randomBytes(32).toString('hex');
       await q(`INSERT INTO sessions (token, user_id, expires_at) VALUES ($1,$2, NOW() + INTERVAL '30 days')`,
-        [token, existing.rows[0].id]);
-      return res.json({ ok: true, registered: true, token, user: publicMember(existing.rows[0], existing.rows[0].role === 'super_admin') });
+        [token, user.id]);
+      return res.json({ ok: true, registered: true, token, user: publicMember(user, user.role === 'super_admin') });
     }
     const token = crypto.randomBytes(32).toString('hex');
     await q(`INSERT INTO reg_tokens (token, login_id, expires_at) VALUES ($1,$2, NOW() + INTERVAL '30 minutes')`,
@@ -464,7 +569,10 @@ app.post('/api/auth/verify-otp', needDb, async (req, res) => {
 
 app.post('/api/auth/register', needDb, async (req, res) => {
   try {
-    const { reg_token, name, phone, photo } = req.body;
+    const { reg_token, name, phone, photo, pin } = req.body;
+    if (!/^\d{4}$/.test(String(pin || '').trim())) {
+      return res.status(400).json({ error: '৪ সংখ্যার পিন দিন — পরের বার এই পিন দিয়েই লগইন করবেন, OTP লাগবে না।' });
+    }
     const cleanName = String(name || '').trim();
     if (cleanName.length < 3) return res.status(400).json({ error: 'সঠিক নাম দিন' });
     const rt = await q(`SELECT * FROM reg_tokens WHERE token=$1 AND used=FALSE AND expires_at > NOW()`, [reg_token]);
@@ -481,15 +589,15 @@ app.post('/api/auth/register', needDb, async (req, res) => {
     if (match.rows.length) {
       const m = match.rows[0];
       const role = isFirst ? 'super_admin' : m.role;
-      const upd = await q(`UPDATE users SET login_id=$1, phone=$2, email=$3, photo=$4, role=$5 WHERE id=$6 RETURNING *`,
+      const upd = await q(`UPDATE users SET login_id=$1, phone=$2, email=$3, photo=$4, role=$5, pin_hash=$6 WHERE id=$7 RETURNING *`,
         [login_id, isPhone(cleanPhone) ? cleanPhone : null, isEmail(cleanPhone) ? cleanPhone : (isEmail(login_id) ? login_id : null),
-         photo || m.photo, role, m.id]);
+         photo || m.photo, role, hash(String(pin).trim()), m.id]);
       user = upd.rows[0];
     } else {
-      const ins = await q(`INSERT INTO users (login_id, phone, email, name, photo, category, role)
-        VALUES ($1,$2,$3,$4,$5,'সাধারণ সদস্য',$6) RETURNING *`,
+      const ins = await q(`INSERT INTO users (login_id, phone, email, name, photo, category, role, pin_hash)
+        VALUES ($1,$2,$3,$4,$5,'সাধারণ সদস্য',$6,$7) RETURNING *`,
         [login_id, isPhone(cleanPhone) ? cleanPhone : null, isEmail(login_id) ? login_id : (isEmail(cleanPhone) ? cleanPhone : null),
-         cleanName, photo || null, isFirst ? 'super_admin' : 'member']);
+         cleanName, photo || null, isFirst ? 'super_admin' : 'member', hash(String(pin).trim())]);
       user = ins.rows[0];
     }
     await q(`UPDATE reg_tokens SET used=TRUE WHERE token=$1`, [reg_token]);
@@ -501,6 +609,67 @@ app.post('/api/auth/register', needDb, async (req, res) => {
     if (String(e.message).includes('duplicate')) return res.status(400).json({ error: 'এই নম্বর/ইমেইল দিয়ে আগেই অ্যাকাউন্ট আছে। লগইন করুন।' });
     res.status(500).json({ error: e.message });
   }
+});
+
+// ---------------- Auth: ৪ সংখ্যার PIN (v1.1) ----------------
+// প্রথমবার OTP দিয়ে সাইনআপ/যাচাই, তারপর থেকে শুধু ফোন/Gmail + PIN — আর OTP লাগে না।
+app.post('/api/auth/login-pin', needDb, async (req, res) => {
+  try {
+    const login_id = normLogin(req.body.login_id || '');
+    const pin = String(req.body.pin || '').trim();
+    if (!/^\d{4}$/.test(pin)) return res.status(400).json({ error: '৪ সংখ্যার পিন দিন' });
+    const u = await q(`SELECT * FROM users WHERE login_id=$1`, [login_id]);
+    if (!u.rows.length) return res.status(404).json({ error: 'এই নম্বর/ইমেইলে অ্যাকাউন্ট নেই। আগে OTP দিয়ে সাইনআপ করুন।' });
+    const user = u.rows[0];
+    if (!user.pin_hash) {
+      return res.json({ ok: false, needs_pin: true, message: 'পিন সেট করা হয়নি। OTP দিয়ে একবার যাচাই করে পিন সেট করুন।' });
+    }
+    if (hash(pin) !== user.pin_hash) return res.status(400).json({ error: 'পিন ভুল হয়েছে।' });
+    const token = crypto.randomBytes(32).toString('hex');
+    await q(`INSERT INTO sessions (token, user_id, expires_at) VALUES ($1,$2, NOW() + INTERVAL '30 days')`,
+      [token, user.id]);
+    res.json({ ok: true, token, user: publicMember(user, user.role === 'super_admin') });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// OTP যাচাইয়ের পর (প্রথমবার বা পিন রিসেটের পর) পিন সেট করা
+app.post('/api/auth/set-pin', needDb, async (req, res) => {
+  try {
+    const { reg_token, pin } = req.body;
+    if (!/^\d{4}$/.test(String(pin || '').trim())) return res.status(400).json({ error: '৪ সংখ্যার পিন দিন' });
+    const rt = await q(`SELECT * FROM reg_tokens WHERE token=$1 AND used=FALSE AND expires_at > NOW()`, [reg_token]);
+    if (!rt.rows.length) return res.status(400).json({ error: 'সেশন শেষ। আবার OTP নিন।' });
+    const login_id = rt.rows[0].login_id;
+    const u = await q(`SELECT * FROM users WHERE login_id=$1`, [login_id]);
+    if (!u.rows.length) return res.status(404).json({ error: 'অ্যাকাউন্ট পাওয়া যায়নি' });
+    await q(`UPDATE users SET pin_hash=$1 WHERE id=$2`, [hash(String(pin).trim()), u.rows[0].id]);
+    await q(`UPDATE reg_tokens SET used=TRUE WHERE token=$1`, [reg_token]);
+    const token = crypto.randomBytes(32).toString('hex');
+    await q(`INSERT INTO sessions (token, user_id, expires_at) VALUES ($1,$2, NOW() + INTERVAL '30 days')`,
+      [token, u.rows[0].id]);
+    const upd = await q(`SELECT * FROM users WHERE id=$1`, [u.rows[0].id]);
+    res.json({ ok: true, token, user: publicMember(upd.rows[0], upd.rows[0].role === 'super_admin') });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// নিজের পিন বদলানো (লগইন থাকা অবস্থায়)
+app.post('/api/auth/change-pin', needDb, auth, async (req, res) => {
+  try {
+    const { old_pin, new_pin } = req.body;
+    if (!/^\d{4}$/.test(String(new_pin || '').trim())) return res.status(400).json({ error: 'নতুন পিন ৪ সংখ্যার হতে হবে' });
+    if (req.user.pin_hash && hash(String(old_pin || '').trim()) !== req.user.pin_hash) {
+      return res.status(400).json({ error: 'পুরনো পিন ভুল হয়েছে' });
+    }
+    await q(`UPDATE users SET pin_hash=$1 WHERE id=$2`, [hash(String(new_pin).trim()), req.user.id]);
+    res.json({ ok: true, message: 'পিন বদলানো হয়েছে।' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// এডমিন কারো পিন রিসেট করতে পারবেন (পিন মুছে দিলে ব্যবহারকারী OTP দিয়ে নতুন পিন সেট করবেন)
+app.post('/api/admin/reset-pin/:id', needDb, auth, adminOnly, async (req, res) => {
+  const upd = await q(`UPDATE users SET pin_hash=NULL WHERE id=$1 RETURNING id, name`, [req.params.id]);
+  if (!upd.rows.length) return res.status(404).json({ error: 'পাওয়া যায়নি' });
+  res.json({ ok: true, message: 'পিন রিসেট হয়েছে। ব্যবহারকারী OTP দিয়ে নতুন পিন সেট করবেন।' });
 });
 
 app.post('/api/auth/logout', needDb, async (req, res) => {
@@ -528,9 +697,14 @@ app.put('/api/me', needDb, auth, async (req, res) => {
 
 app.get('/api/members', needDb, auth, async (req, res) => {
   const isAdmin = req.user.role === 'super_admin';
+  // পোস্টারের সিরিয়াল: ক্যাটাগরি ক্রমে, তারপর seq (বর্ণমালা নয়)
   const r = await q(`SELECT * FROM users ORDER BY
-    CASE category WHEN 'কার্যনির্বাহী কমিটি' THEN 1 WHEN 'উপদেষ্টা' THEN 2 WHEN 'অভিভাবক' THEN 3 ELSE 4 END, name`);
-  res.json({ members: r.rows.map((u) => publicMember(u, isAdmin)) });
+    CASE category WHEN 'কার্যনির্বাহী কমিটি' THEN 1 WHEN 'উপদেষ্টা' THEN 2 WHEN 'অভিভাবক' THEN 3 ELSE 4 END, COALESCE(seq, 999999), id`);
+  if (!isAdmin) {
+    // সাধারণ সদস্য: শুধু নাম ও প্রোফাইল ছবি (ফোন নম্বর শুধু Super Admin দেখেন — v1 নিয়ম)
+    return res.json({ members: r.rows.map((u) => publicMember(u, false)) });
+  }
+  res.json({ members: r.rows.map((u) => publicMember(u, true)) });
 });
 
 // ---------------- Settings ----------------
@@ -559,6 +733,7 @@ app.put('/api/admin/settings', needDb, auth, adminOnly, async (req, res) => {
 app.get('/api/dashboard', needDb, auth, async (req, res) => {
   const now = new Date();
   const m = now.getMonth() + 1, y = now.getFullYear();
+  const all = canViewAll(req.user);
   const tot = await q(`SELECT kind, COALESCE(SUM(amount),0) s FROM ledger GROUP BY kind`);
   let income = 0, expense = 0;
   tot.rows.forEach((r) => { if (r.kind === 'income') income = Number(r.s); else expense = Number(r.s); });
@@ -568,26 +743,35 @@ app.get('/api/dashboard', needDb, auth, async (req, res) => {
   const payers = await q(`SELECT COUNT(*) c FROM users WHERE monthly_payer=TRUE`);
   const paid = await q(`SELECT COUNT(DISTINCT user_id) c FROM dues WHERE month=$1 AND year=$2 AND status='পরিশোধ'`, [m, y]);
   const coll = await q(`SELECT COALESCE(SUM(amount),0) s FROM dues WHERE month=$1 AND year=$2 AND status='পরিশোধ'`, [m, y]);
-  const recent = await q(`SELECT * FROM ledger ORDER BY entry_date DESC, id DESC LIMIT 10`);
+  // আয় ও ব্যয় আলাদা আলাদা তালিকা (মিশিয়ে নয়)। সদস্য: শুধু চলতি মাসের।
+  const recent_income = await q(
+    all ? `SELECT * FROM ledger WHERE kind='income' ORDER BY entry_date DESC, id DESC LIMIT 5`
+        : `SELECT * FROM ledger WHERE kind='income' AND month=$1 AND year=$2 ORDER BY entry_date DESC, id DESC LIMIT 5`, all ? [] : [m, y]);
+  const recent_expense = await q(
+    all ? `SELECT * FROM ledger WHERE kind='expense' ORDER BY entry_date DESC, id DESC LIMIT 5`
+        : `SELECT * FROM ledger WHERE kind='expense' AND month=$1 AND year=$2 ORDER BY entry_date DESC, id DESC LIMIT 5`, all ? [] : [m, y]);
   res.json({
-    total_income: income, total_expense: expense, balance: income - expense,
+    scope: all ? 'all' : 'month', can_view_all: all,
+    total_income: all ? income : mi, total_expense: all ? expense : me, balance: all ? income - expense : mi - me,
     month_income: mi, month_expense: me, month: m, year: y,
     payers_total: Number(payers.rows[0].c), payers_paid: Number(paid.rows[0].c),
-    month_collected: Number(coll.rows[0].s), recent: recent.rows,
+    month_collected: Number(coll.rows[0].s),
+    recent_income: recent_income.rows, recent_expense: recent_expense.rows,
   });
 });
 
 // ---------------- Ledger (আয়-ব্যয়) ----------------
 app.get('/api/ledger', needDb, auth, async (req, res) => {
-  const month = parseInt(req.query.month, 10), year = parseInt(req.query.year, 10);
+  // সাধারণ সদস্য: শুধু চলতি মাস (সার্ভারেই জোর করা হয়); এডমিন/কমিটি: যেকোনো মাস
+  const { month, year } = forcedMonth(req);
   const kind = req.query.kind;
   let rows;
-  if (month && year) {
-    rows = await q(`SELECT * FROM ledger WHERE month=$1 AND year=$2 ${kind ? `AND kind='${kind === 'income' ? 'income' : 'expense'}'` : ''} ORDER BY entry_date DESC, id DESC`, [month, year]);
+  if (req.query.all === '1' && canViewAll(req.user)) {
+    rows = await q(`SELECT * FROM ledger ${kind ? `WHERE kind='${kind === 'income' ? 'income' : 'expense'}'` : ''} ORDER BY entry_date DESC, id DESC LIMIT 100`);
   } else {
-    rows = await q(`SELECT * FROM ledger ORDER BY entry_date DESC, id DESC LIMIT 100`);
+    rows = await q(`SELECT * FROM ledger WHERE month=$1 AND year=$2 ${kind ? `AND kind='${kind === 'income' ? 'income' : 'expense'}'` : ''} ORDER BY entry_date DESC, id DESC`, [month, year]);
   }
-  res.json({ ledger: rows.rows });
+  res.json({ ledger: rows.rows, month, year, can_view_all: canViewAll(req.user) });
 });
 
 function validEntryDate(d) {
@@ -656,28 +840,39 @@ app.delete('/api/categories/:id', needDb, auth, adminOnly, async (req, res) => {
 
 // ---------------- Dues (মাসিক চাঁদা) ----------------
 app.get('/api/dues', needDb, auth, async (req, res) => {
-  const month = parseInt(req.query.month, 10) || new Date().getMonth() + 1;
-  const year = parseInt(req.query.year, 10) || new Date().getFullYear();
-  const payers = await q(`SELECT id, name, photo, category, post, monthly_amount FROM users WHERE monthly_payer=TRUE ORDER BY name`);
+  // সাধারণ সদস্য: শুধু চলতি মাস (সার্ভারেই জোর করা হয়); এডমিন/কমিটি: যেকোনো মাস
+  const { month, year } = forcedMonth(req);
+  const payers = await q(`SELECT id, name, photo, category, post, monthly_amount FROM users WHERE monthly_payer=TRUE ORDER BY COALESCE(seq, 999999), id`);
   const rows = await q(`SELECT * FROM dues WHERE month=$1 AND year=$2 ORDER BY id`, [month, year]);
   const byUser = {};
   rows.rows.forEach((r) => {
     const k = r.user_id || ('n:' + r.member_name);
     (byUser[k] = byUser[k] || []).push(r);
   });
+  const mt = await monthTotals(month, year);
+  const { byId: totals } = await computeTotals();
   const list = payers.rows.map((p) => {
     const ds = byUser[p.id] || [];
     const paid = ds.filter((d) => d.status === 'পরিশোধ').reduce((s, d) => s + Number(d.amount), 0);
+    const donated = (mt.byId.get(p.id) || 0) - paid; // এই মাসে লেজার থেকে (অনুদান ইত্যাদি)
+    const monthTotal = mt.byId.get(p.id) || 0; // এই মাসে মোট দিয়েছেন (চাঁদা + অনুদান)
     const pending = ds.filter((d) => d.status === 'যাচাই বাকি');
     const due = p.monthly_amount == null ? null : Number(p.monthly_amount);
-    const status = due != null && paid >= due ? 'পরিশোধ' : paid > 0 ? 'আংশিক' : pending.length ? 'যাচাই বাকি' : 'বাকি';
+    let status;
+    if (due != null && monthTotal >= due) status = 'পরিশোধ';
+    else if (monthTotal > 0) status = 'আংশিক';
+    else if (pending.length) status = 'যাচাই বাকি';
+    else status = 'বাকি';
     return { user_id: p.id, name: p.name, photo: p.photo, category: p.category, post: p.post,
-      monthly_amount: due, paid, pending, status, payments: ds };
+      monthly_amount: due, paid, donated, month_total: monthTotal,
+      total_given: totals.get(p.id) || 0, status, payments: ds };
   });
   // যেসব জমা মাসিক তালিকার বাইরের নামে আছে, সেগুলোও দেখাই
   const payerIds = new Set(payers.rows.map((p) => p.id));
   const extra = rows.rows.filter((r) => r.user_id && !payerIds.has(r.user_id));
-  res.json({ month, year, payers: list, extra_payments: extra, all_payments: rows.rows });
+  // ওই মাসের দাতা যারা ৮৫ জনের তালিকায় নেই (যেমন নভেম্বরের শফিকুল ইসলাম, মাহাদি হাসান নাঈম)
+  const donors = mt.donors;
+  res.json({ month, year, can_view_all: canViewAll(req.user), payers: list, extra_payments: extra, all_payments: rows.rows, donors });
 });
 
 app.post('/api/dues/pay', needDb, auth, async (req, res) => {
@@ -732,6 +927,43 @@ app.put('/api/admin/payers/:id', needDb, auth, adminOnly, async (req, res) => {
      monthly_amount === null || monthly_amount === '' ? null : Number(monthly_amount), req.params.id]);
   if (!upd.rows.length) return res.status(404).json({ error: 'পাওয়া যায়নি' });
   res.json({ ok: true, user: publicMember(upd.rows[0], true) });
+});
+
+// ---------------- Backup / Export (v1.1, শুধু এডমিন) ----------------
+app.get('/api/admin/export', needDb, auth, adminOnly, async (req, res) => {
+  const members = await q(`SELECT id, name, phone, email, category, post, role, monthly_payer, monthly_amount FROM users ORDER BY COALESCE(seq, 999999), id`);
+  const dues = await q(`SELECT * FROM dues ORDER BY year, month, id`);
+  const ledger = await q(`SELECT * FROM ledger ORDER BY entry_date, id`);
+  const categories = await q(`SELECT * FROM categories ORDER BY kind, name`);
+  const { byId } = await computeTotals();
+  const stamp = new Date().toISOString().slice(0, 10);
+  if (req.query.format === 'json') {
+    return res.json({ exported_at: stamp, org: ORG.name,
+      members: members.rows.map((u) => ({ ...u, total_given: byId.get(u.id) || 0 })),
+      dues: dues.rows, ledger: ledger.rows, categories: categories.rows });
+  }
+  const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [];
+  lines.push('আল-ফালাহ ইসলামী সমাজ উন্নয়ন পরিষদ — হিসাব ব্যাকআপ');
+  lines.push('তারিখ,' + stamp);
+  lines.push('');
+  lines.push('সদস্য (নাম,ফোন,ক্যাটাগরি,পদ,মাসিক চাঁদা দেয়,মাসিক অংক,মোট দিয়েছেন)');
+  lines.push(['নাম', 'ফোন', 'ক্যাটাগরি', 'পদ', 'মাসিক চাঁদা', 'মাসিক অংক', 'মোট দিয়েছেন'].map(escCsv).join(','));
+  members.rows.forEach((u) => lines.push([u.name, u.phone, u.category, u.post, u.monthly_payer ? 'হ্যাঁ' : 'না', u.monthly_amount ?? '', byId.get(u.id) || 0].map(escCsv).join(',')));
+  lines.push('');
+  lines.push('চাঁদা (সদস্য,মাস,সাল,টাকা,মাধ্যম,TrxID,অবস্থা,তারিখ)');
+  lines.push(['সদস্য', 'মাস', 'সাল', 'টাকা', 'মাধ্যম', 'TrxID', 'অবস্থা', 'তারিখ'].map(escCsv).join(','));
+  dues.rows.forEach((d) => lines.push([d.member_name, d.month, d.year, d.amount, d.method, d.trxid, d.status, String(d.entry_date).slice(0, 10)].map(escCsv).join(',')));
+  lines.push('');
+  lines.push('আয়-ব্যয় (ধরন,মাস,সাল,তারিখ,খাত,নাম,টাকা,মন্তব্য)');
+  lines.push(['ধরন', 'মাস', 'সাল', 'তারিখ', 'খাত', 'নাম', 'টাকা', 'মন্তব্য'].map(escCsv).join(','));
+  ledger.rows.forEach((l) => lines.push([l.kind === 'income' ? 'আয়' : 'ব্যয়', l.month, l.year, String(l.entry_date).slice(0, 10), l.category, l.person_name, l.amount, l.note].map(escCsv).join(',')));
+  lines.push('');
+  lines.push('খাত (নাম,ধরন)');
+  categories.rows.forEach((c) => lines.push([c.name, c.kind === 'income' ? 'আয়' : 'ব্যয়'].map(escCsv).join(',')));
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="al-falah-backup-${stamp}.csv"`);
+  res.send('\uFEFF' + lines.join('\n'));
 });
 
 // ---------------- Documents ----------------
