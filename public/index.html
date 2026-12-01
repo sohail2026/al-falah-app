@@ -30,11 +30,23 @@
     <div id="otpTestNote" class="notice hidden">⚠️ <b>টেস্ট মোড:</b> আসল SMS এখনো চালু হয়নি, তাই OTP এখানেই দেখানো হবে। পরে SMS গেটওয়ে লাগালে আসল OTP ফোনে যাবে।</div>
     <label>মোবাইল নম্বর বা Gmail</label>
     <input id="loginId" placeholder="যেমন: 01XXXXXXXXX অথবা you@gmail.com">
-    <div class="flex" style="margin-top:10px"><button class="btn" onclick="requestOtp()">OTP পাঠান</button></div>
+    <div id="pinBox">
+      <label>৪ সংখ্যার পিন</label>
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
+      <div class="flex" style="margin-top:10px"><button class="btn" onclick="loginPin()">পিন দিয়ে লগইন</button>
+      <button class="btn ghost" onclick="showOtpLogin()">OTP দিয়ে লগইন</button></div>
+    </div>
     <div id="otpBox" class="hidden">
       <label>OTP (৬ সংখ্যা)</label>
       <input id="otpInput" inputmode="numeric" maxlength="6" placeholder="------">
-      <div class="flex" style="margin-top:10px"><button class="btn" onclick="verifyOtp()">যাচাই করুন</button></div>
+      <div class="flex" style="margin-top:10px"><button class="btn" onclick="verifyOtp()">যাচাই করুন</button>
+      <button class="btn ghost" onclick="showPinLogin()">পিন দিয়ে লগইন</button></div>
+      <div class="flex" style="margin-top:10px"><button class="btn ghost" onclick="requestOtp()">OTP পাঠান</button></div>
+    </div>
+    <div id="setPinBox" class="hidden">
+      <label>নতুন পিন (৪ সংখ্যা)</label>
+      <input id="setPinInput" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
+      <div class="flex" style="margin-top:10px"><button class="btn" onclick="setPin()">পিন সেট করুন</button></div>
     </div>
     <div id="regBox" class="hidden">
       <h3 style="margin-top:14px">নতুন অ্যাকাউন্ট — তথ্য দিন</h3>
@@ -44,6 +56,8 @@
       <input id="regPhone" placeholder="01XXXXXXXXX">
       <label>প্রোফাইল ছবি</label>
       <input id="regPhoto" type="file" accept="image/*">
+      <label>৪ সংখ্যার পিন</label>
+      <input id="regPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
       <div class="flex" style="margin-top:10px"><button class="btn" onclick="register()">অ্যাকাউন্ট তৈরি করুন</button></div>
     </div>
     <div id="authMsg"></div>
@@ -63,20 +77,21 @@
   <section id="tab-home">
     <img class="banner" src="/group-photo.jpg" alt="সদস্যদের দলগত ছবি">
     <div class="stats">
-      <div class="stat"><div class="n" id="stIncome">—</div><div class="l">মোট আয়</div></div>
-      <div class="stat"><div class="n" id="stExpense">—</div><div class="l">মোট ব্যয়</div></div>
-      <div class="stat gold"><div class="n" id="stBalance">—</div><div class="l">বর্তমান তহবিল</div></div>
-      <div class="stat"><div class="n" id="stMonth">—</div><div class="l">এই মাসের আয় — ব্যয়</div></div>
+      <div class="stat"><div class="n" id="stIncome">—</div><div class="l" id="lblIncome">মোট আয়</div></div>
+      <div class="stat"><div class="n" id="stExpense">—</div><div class="l" id="lblExpense">মোট ব্যয়</div></div>
+      <div class="stat gold"><div class="n" id="stBalance">—</div><div class="l" id="lblBalance">বর্তমান তহবিল</div></div>
+      <div class="stat" id="stMonthCard"><div class="n" id="stMonth">—</div><div class="l">এই মাসের আয় — ব্যয়</div></div>
       <div class="stat"><div class="n" id="stDues">—</div><div class="l">এই মাসে চাঁদা (পরিশোধ / মোট)</div></div>
     </div>
-    <div class="card"><h3>সাম্প্রতিক আয়-ব্যয়</h3><div id="recentList">লগইন করলে দেখা যাবে।</div></div>
+    <p id="monthScopeNote" class="muted"></p>
+    <div class="card"><h3>সাম্প্রতিক আয়</h3><div id="recentIncomeList">লগইন করলে দেখা যাবে।</div></div>
+    <div class="card"><h3>সাম্প্রতিক ব্যয়</h3><div id="recentExpenseList">লগইন করলে দেখা যাবে।</div></div>
     <div class="card"><h3>পেমেন্টের নিয়ম</h3><p id="payInfo">—</p><p class="muted">বিকাশ / নগদ / রকেটে টাকা পাঠিয়ে TrxID দিয়ে মাসিক চাঁদা পাতায় জমা দিন। এডমিন যাচাই করে পরিশোধ করবেন।</p></div>
   </section>
 
   <!-- সদস্য -->
   <section id="tab-members" class="hidden">
     <div class="card"><h3>সদস্যবৃন্দ (৮৫ জন)</h3>
-      <p class="muted">সবাই শুধু নাম ও প্রোফাইল ছবি দেখতে পারবেন। ফোন নম্বর ও বিস্তারিত শুধু Super Admin দেখতে পারেন।</p>
       <div id="memberList"></div>
     </div>
   </section>
@@ -85,11 +100,12 @@
   <section id="tab-dues" class="hidden">
     <div class="card">
       <h3>মাসিক চাঁদা</h3>
-      <div class="flex">
+      <div class="flex" id="duesMonthRow">
         <div><label>মাস</label><select id="duesMonth"></select></div>
         <div><label>সাল</label><select id="duesYear"></select></div>
         <button class="btn" style="align-self:flex-end" onclick="loadDues()">দেখুন</button>
       </div>
+      <p id="duesMonthNote" class="muted"></p>
       <p class="muted">প্রতি মাসে নিয়মিত চাঁদা দেয় ১৪ জন। প্রত্যেকের মাসিক অংক আলাদা করে এডমিন বসান।</p>
       <div id="duesList"></div>
     </div>
@@ -126,11 +142,16 @@
   <section id="tab-ledger" class="hidden">
     <div class="card">
       <h3>আয়-ব্যয়ের হিসাব</h3>
-      <div class="flex">
+      <div class="flex" id="ledMonthRow">
         <div><label>মাস</label><select id="ledMonth"></select></div>
         <div><label>সাল</label><select id="ledYear"></select></div>
         <button class="btn" style="align-self:flex-end" onclick="loadLedger()">দেখুন</button>
-        <button class="btn ghost" style="align-self:flex-end" onclick="loadLedger(true)">সব মাস</button>
+        <button class="btn ghost" id="ledAllBtn" style="align-self:flex-end" onclick="loadLedger(true)">সব মাস</button>
+      </div>
+      <p id="ledMonthNote" class="muted"></p>
+      <div class="flex" style="margin-top:8px">
+        <button class="btn on" id="ledTabIncome" onclick="setLedTab('income')">আয়</button>
+        <button class="btn ghost" id="ledTabExpense" onclick="setLedTab('expense')">ব্যয়</button>
       </div>
       <div id="ledgerTotals" style="margin:10px 0"></div>
       <div id="ledgerList"></div>
@@ -182,6 +203,13 @@
       <h3>মাসিক চাঁদার তালিকা পরিচালনা</h3>
       <p class="muted">পরে আরো কেউ নিয়মিত দিতে শুরু করলে এখান থেকে যোগ করুন। প্রত্যেকের মাসিক অংক আলাদা করে বসান।</p>
       <div id="payerAdminList"></div>
+    </div>
+    <div class="card">
+      <h3>হিসাব ব্যাকআপ</h3>
+      <p class="muted">সদস্য, চাঁদা, আয়-ব্যয় ও খাত — পুরো হিসাব এক ক্লিকে ডাউনলোড করুন।</p>
+      <div class="flex"><button class="btn" onclick="downloadBackup('csv')">CSV ডাউনলোড</button>
+      <button class="btn ghost" onclick="downloadBackup('json')">JSON ডাউনলোড</button></div>
+      <div id="backupMsg"></div>
     </div>
     <div class="card">
       <h3>সেটিংস</h3>
