@@ -283,7 +283,9 @@ async function loadLedger(all = false) {
     const showMonthRow = j.can_view_all || ledTab === 'expense';
     $('ledMonthRow').classList.toggle('hidden', !showMonthRow);
     $('ledAllBtn').classList.toggle('hidden', !j.can_view_all);
-    $('ledMonthNote').textContent = j.can_view_all ? '' : (ledTab === 'expense' ? 'ব্যয়ের হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ') — যেকোনো মাস দেখতে পারেন।' : 'চলতি মাসের হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ')');
+    // v1.4: আয়ের ট্যাবে চলতি মাসের (run_month) কথা লেখা হয়, ব্যয়ের ট্যাবে অনুরোধ করা মাসের (month) —
+    // আগে দুই ট্যাবেই month দেখাতো, কিন্তু সদস্যের জন্য month আসলে জোর করে চলতি মাস বসানো হতো।
+    $('ledMonthNote').textContent = j.can_view_all ? '' : (ledTab === 'expense' ? 'ব্যয়ের হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ') — যেকোনো মাস দেখতে পারেন।' : 'চলতি মাসের হিসাব (' + MONTHS[(j.run_month || j.month) - 1] + ' ' + (j.run_year || j.year) + ')');
     const rows = j.ledger.filter((r) => r.kind === ledTab);
     const inc = j.ledger.filter((r) => r.kind === 'income').reduce((s, r) => s + Number(r.amount), 0);
     const exp = j.ledger.filter((r) => r.kind === 'expense').reduce((s, r) => s + Number(r.amount), 0);
