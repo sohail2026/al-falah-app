@@ -26,27 +26,14 @@
   <!-- লগইন / সাইনআপ -->
   <section id="authCard" class="card hidden">
     <h2>লগইন / সাইনআপ</h2>
-    <p class="muted">মোবাইল নম্বর (01XXXXXXXXX) বা Gmail দিয়ে OTP নিন। প্রথম যিনি রেজিস্টার করবেন, তিনিই Super Admin হবেন।</p>
-    <div id="otpTestNote" class="notice hidden">⚠️ <b>টেস্ট মোড:</b> আসল SMS এখনো চালু হয়নি, তাই OTP এখানেই দেখানো হবে। পরে SMS গেটওয়ে লাগালে আসল OTP ফোনে যাবে।</div>
+    <p class="muted">মোবাইল নম্বর (01XXXXXXXXX) বা Gmail আর ৪ সংখ্যার পিন দিয়ে ঢুকুন। প্রথম যিনি রেজিস্টার করবেন, তিনিই Super Admin হবেন।</p>
     <label>মোবাইল নম্বর বা Gmail</label>
     <input id="loginId" placeholder="যেমন: 01XXXXXXXXX অথবা you@gmail.com">
     <div id="pinBox">
       <label>৪ সংখ্যার পিন</label>
       <input id="pinInput" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
       <div class="flex" style="margin-top:10px"><button class="btn" onclick="loginPin()">পিন দিয়ে লগইন</button>
-      <button class="btn ghost" onclick="showOtpLogin()">OTP দিয়ে লগইন</button></div>
-    </div>
-    <div id="otpBox" class="hidden">
-      <label>OTP (৬ সংখ্যা)</label>
-      <input id="otpInput" inputmode="numeric" maxlength="6" placeholder="------">
-      <div class="flex" style="margin-top:10px"><button class="btn" onclick="verifyOtp()">যাচাই করুন</button>
-      <button class="btn ghost" onclick="showPinLogin()">পিন দিয়ে লগইন</button></div>
-      <div class="flex" style="margin-top:10px"><button class="btn ghost" onclick="requestOtp()">OTP পাঠান</button></div>
-    </div>
-    <div id="setPinBox" class="hidden">
-      <label>নতুন পিন (৪ সংখ্যা)</label>
-      <input id="setPinInput" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
-      <div class="flex" style="margin-top:10px"><button class="btn" onclick="setPin()">পিন সেট করুন</button></div>
+      <button class="btn ghost" onclick="showReg()">নতুন অ্যাকাউন্ট খুলুন</button></div>
     </div>
     <div id="regBox" class="hidden">
       <h3 style="margin-top:14px">নতুন অ্যাকাউন্ট — তথ্য দিন</h3>
@@ -84,9 +71,10 @@
       <div class="stat"><div class="n" id="stDues">—</div><div class="l">এই মাসে চাঁদা (পরিশোধ / মোট)</div></div>
     </div>
     <p id="monthScopeNote" class="muted"></p>
+    <div class="card" id="lastMonthCard"><h3>গত মাসের হিসাব</h3><div id="lastMonthSummary">—</div></div>
     <div class="card"><h3>সাম্প্রতিক আয়</h3><div id="recentIncomeList">লগইন করলে দেখা যাবে।</div></div>
     <div class="card"><h3>সাম্প্রতিক ব্যয়</h3><div id="recentExpenseList">লগইন করলে দেখা যাবে।</div></div>
-    <div class="card"><h3>পেমেন্টের নিয়ম</h3><p id="payInfo">—</p><p class="muted">বিকাশ / নগদ / রকেটে টাকা পাঠিয়ে TrxID দিয়ে মাসিক চাঁদা পাতায় জমা দিন। এডমিন যাচাই করে পরিশোধ করবেন।</p></div>
+    <div class="card"><h3>পেমেন্টের নিয়ম</h3><p id="payInfo">—</p><p class="muted">বিকাশ / নগদ / রকেটে টাকা পাঠিয়ে TrxID দিয়ে, অথবা সরাসরি হাতে ক্যাশ দিয়ে মাসিক চাঁদা পাতায় জমা দিন। এডমিন যাচাই করে পরিশোধ করবেন।</p></div>
   </section>
 
   <!-- সদস্য -->
@@ -113,26 +101,29 @@
       <h3>চাঁদা জমা দিন</h3>
       <p id="payInfo2" class="muted">—</p>
       <div class="grid2">
-        <div><label>মাধ্যম</label><select id="payMethod"><option>বিকাশ</option><option>নগদ</option><option>রকেট</option></select></div>
+        <div><label>মাধ্যম</label><select id="payMethod" onchange="toggleTrx()"><option>বিকাশ</option><option>নগদ</option><option>রকেট</option><option>হাতে ক্যাশ</option></select></div>
         <div><label>টাকার অংক</label><input id="payAmount" type="number" min="1" placeholder="যেমন: 500"></div>
-        <div><label>TrxID</label><input id="payTrx" placeholder="TrxID লিখুন"></div>
+        <div id="payTrxWrap"><label>TrxID</label><input id="payTrx" placeholder="TrxID লিখুন"></div>
         <div><label>তারিখ</label><input id="payDate" type="date" min="2026-06-03"></div>
       </div>
+      <p class="muted" id="payCashNote" style="display:none">হাতে ক্যাশ দিলে TrxID লাগবে না — জমা দিলে এডমিন যাচাই করে পরিশোধ করবেন।</p>
       <div class="flex" style="margin-top:10px"><button class="btn" onclick="submitPay()">জমা দিন</button></div>
       <div id="payMsg"></div>
     </div>
     <div class="card hidden" id="adminDuesCard">
       <h3>এডমিন: জমা লেখা / যাচাই</h3>
+      <div id="adminPayForm">
       <p class="muted">এডমিন যেকোনো সদস্যের নামে সরাসরি জমা লিখতে পারেন (পুরনো মাসের হিসাবসহ)। যাচাই বাকি জমা এখান থেকে পরিশোধ করুন।</p>
       <div class="grid2">
         <div><label>সদস্য</label><select id="adminPayUser"></select></div>
         <div><label>টাকার অংক</label><input id="adminPayAmount" type="number" min="1"></div>
-        <div><label>মাধ্যম</label><select id="adminPayMethod"><option>বিকাশ</option><option>নগদ</option><option>রকেট</option></select></div>
-        <div><label>TrxID</label><input id="adminPayTrx" placeholder="TrxID (যদি থাকে)"></div>
+        <div><label>মাধ্যম</label><select id="adminPayMethod" onchange="toggleTrx()"><option>বিকাশ</option><option>নগদ</option><option>রকেট</option><option>হাতে ক্যাশ</option></select></div>
+        <div id="adminPayTrxWrap"><label>TrxID</label><input id="adminPayTrx" placeholder="TrxID (যদি থাকে)"></div>
         <div><label>তারিখ</label><input id="adminPayDate" type="date" min="2026-06-03"></div>
       </div>
       <div class="flex" style="margin-top:10px"><button class="btn" onclick="adminRecordPay()">জমা লিখুন (পরিশোধ)</button></div>
       <div id="adminPayMsg"></div>
+      </div>
       <h4 style="margin-top:14px">যাচাই বাকি জমা</h4>
       <div id="pendingList"></div>
     </div>

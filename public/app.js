@@ -26,10 +26,9 @@ function fillMonthYear() {
   for (const id of ['payDate', 'adminPayDate', 'ledDate', 'docDate']) { const el = $(id); if (el) el.value = today; }
 }
 
-// ---------- Auth (PIN: প্রথমবার OTP, তারপর শুধু PIN) ----------
+// ---------- Auth (v1.2: শুধু ফোন/Gmail + ৪ সংখ্যার PIN — OTP নেই) ----------
 function showAuth() { $('authCard').classList.remove('hidden'); $('authCard').scrollIntoView({ behavior: 'smooth' }); }
-function showPinLogin() { $('pinBox').classList.remove('hidden'); $('otpBox').classList.add('hidden'); }
-function showOtpLogin() { $('otpBox').classList.remove('hidden'); $('pinBox').classList.add('hidden'); }
+function showReg() { $('regBox').classList.remove('hidden'); $('regBox').scrollIntoView({ behavior: 'smooth' }); }
 async function loginPin() {
   const login_id = $('loginId').value.trim();
   const pin = $('pinInput').value.trim();
@@ -37,42 +36,10 @@ async function loginPin() {
   try {
     const j = await api('/api/auth/login-pin', { method: 'POST', body: JSON.stringify({ login_id, pin }) });
     if (j.needs_pin) {
-      $('authMsg').innerHTML = '<div class="err">' + esc(j.message || 'পিন সেট করা হয়নি। OTP দিয়ে পিন সেট করুন।') + '</div>';
-      showOtpLogin();
+      $('authMsg').innerHTML = '<div class="err">' + esc(j.message || 'পিন সেট করা হয়নি। এডমিনের সাথে যোগাযোগ করুন।') + '</div>';
       return;
     }
     setSession(j.token, j.user);
-  } catch (e) { $('authMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
-}
-async function requestOtp() {
-  const login_id = $('loginId').value.trim();
-  if (!login_id) return $('authMsg').innerHTML = '<div class="err">মোবাইল নম্বর বা Gmail দিন</div>';
-  try {
-    const j = await api('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ login_id }) });
-    $('otpBox').classList.remove('hidden');
-    $('authMsg').innerHTML = '<div class="okmsg">' + esc(j.message || 'OTP পাঠানো হয়েছে') +
-      (j.test_mode && j.otp ? `<br><b>টেস্ট মোড OTP: ${esc(j.otp)}</b>` : '') + '</div>';
-  } catch (e) { $('authMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
-}
-async function verifyOtp() {
-  try {
-    const j = await api('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify({ login_id: $('loginId').value.trim(), otp: $('otpInput').value.trim() }) });
-    if (j.registered && !j.needs_pin) { setSession(j.token, j.user); }
-    else if (j.needs_pin) {
-      window._regToken = j.reg_token;
-      $('setPinBox').classList.remove('hidden');
-      $('authMsg').innerHTML = '<div class="okmsg">OTP ঠিক আছে। এখন ৪ সংখ্যার পিন সেট করুন।</div>';
-    }
-    else { window._regToken = j.reg_token; $('regBox').classList.remove('hidden'); $('authMsg').innerHTML = '<div class="okmsg">OTP ঠিক আছে। এখন তথ্য দিন।</div>'; }
-  } catch (e) { $('authMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
-}
-async function setPin() {
-  const pin = $('setPinInput').value.trim();
-  if (!/^\d{4}$/.test(pin)) return $('authMsg').innerHTML = '<div class="err">৪ সংখ্যার পিন দিন</div>';
-  try {
-    const j = await api('/api/auth/set-pin', { method: 'POST', body: JSON.stringify({ reg_token: window._regToken, pin }) });
-    setSession(j.token, j.user);
-    $('authMsg').innerHTML = '<div class="okmsg">পিন সেট হয়েছে। পরের বার শুধু পিন দিয়েই লগইন করবেন।</div>';
   } catch (e) { $('authMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 function fileToDataURL(file) {
@@ -82,10 +49,12 @@ async function register() {
   try {
     const pin = $('regPin').value.trim();
     if (!/^\d{4}$/.test(pin)) throw new Error('৪ সংখ্যার পিন দিন');
+    const login_id = $('loginId').value.trim();
+    if (!login_id) throw new Error('উপরে মোবাইল নম্বর বা Gmail দিন');
     let photo = null;
     const f = $('regPhoto').files[0];
     if (f) { photo = await fileToDataURL(f); if (photo.length > 400000) throw new Error('ছবি অনেক বড়। ছোট ছবি দিন।'); }
-    const j = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ reg_token: window._regToken, name: $('regName').value.trim(), phone: $('regPhone').value.trim(), photo, pin }) });
+    const j = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ login_id, name: $('regName').value.trim(), phone: $('regPhone').value.trim(), photo, pin }) });
     setSession(j.token, j.user);
     $('authMsg').innerHTML = '<div class="okmsg">অ্যাকাউন্ট তৈরি হয়েছে।' + (j.is_first_admin ? ' আপনি প্রথম ব্যবহারকারী, তাই আপনিই Super Admin।' : '') + '</div>';
   } catch (e) { $('authMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
@@ -94,7 +63,7 @@ function setSession(t, user) {
   token = t; localStorage.setItem('alfalah_token', t); me = user;
   $('authCard').classList.add('hidden');
   $('loginBtn').classList.add('hidden'); $('logoutBtn').classList.remove('hidden');
-  $('whoBox').textContent = user.name + (user.role === 'super_admin' ? ' (Super Admin)' : user.role === 'committee' ? ' (কমিটি)' : ' (সদস্য)');
+  $('whoBox').textContent = user.name + (user.role === 'super_admin' ? ' (Super Admin)' : user.is_moderator ? ' (মডারেটর)' : user.role === 'committee' ? ' (কমিটি)' : ' (সদস্য)');
   if (user.role === 'super_admin') $('adminTab').classList.remove('hidden');
   loadDashboard(); go('home');
 }
@@ -107,19 +76,62 @@ async function loadMe() {
   try {
     const h = await fetch('/api/health').then((r) => r.json());
     if (!h.db_ready) { $('dbWarn').classList.remove('hidden'); $('dbWarn').innerHTML = '⚠️ ডাটাবেজ সংযোগ নেই: ' + esc(h.error || '') + ' — হোম পেজ দেখা যাচ্ছে, কিন্তু লগইন/হিসাব কাজ করবে না।'; return; }
-    $('otpTestNote').classList.toggle('hidden', !h.dev_otp);
     const s = await fetch('/api/settings').then((r) => r.json());
     settings = s.settings || {};
-    $('payInfo').textContent = (settings.payment_note || '') + ' — নম্বর: ' + (settings.payment_number || '');
-    $('payInfo2').textContent = 'পেমেন্ট নম্বর: ' + (settings.payment_number || '') + ' (' + (settings.payment_note || 'বিকাশ / নগদ / রকেট') + ')';
+    renderPayInfo();
     if (!token) return;
     const j = await api('/api/me');
     me = j.user;
     $('loginBtn').classList.add('hidden'); $('logoutBtn').classList.remove('hidden');
-    $('whoBox').textContent = me.name + (me.role === 'super_admin' ? ' (Super Admin)' : me.role === 'committee' ? ' (কমিটি)' : ' (সদস্য)');
+    $('whoBox').textContent = me.name + (me.role === 'super_admin' ? ' (Super Admin)' : me.is_moderator ? ' (মডারেটর)' : me.role === 'committee' ? ' (কমিটি)' : ' (সদস্য)');
     if (me.role === 'super_admin') $('adminTab').classList.remove('hidden');
     loadDashboard();
   } catch (e) { /* লগইন ছাড়া হোম দেখা যাবে */ }
+}
+
+// ---------- পেমেন্ট নম্বর কপি (v1.2) ----------
+function renderPayInfo() {
+  const num = settings.payment_number || '';
+  const note = settings.payment_note || 'বিকাশ / নগদ / রকেট';
+  const html = esc(note) + ' — নম্বর: <b id="payNumText">' + esc(num) + '</b> ' +
+    '<button class="btn sm" type="button" onclick="copyPayNum(this)">কপি</button> <span class="copiedMsg muted"></span>';
+  $('payInfo').innerHTML = html;
+  $('payInfo2').innerHTML = 'পেমেন্ট নম্বর: <b>' + esc(num) + '</b> (' + esc(note) + ') ' +
+    '<button class="btn sm" type="button" onclick="copyPayNum(this)">কপি</button> <span class="copiedMsg muted"></span>';
+}
+async function copyPayNum(btn) {
+  const num = settings.payment_number || '';
+  if (!num) return;
+  const done = () => {
+    const msg = btn.parentElement.querySelector('.copiedMsg');
+    if (msg) { msg.textContent = ' কপি হয়েছে ✓'; setTimeout(() => { msg.textContent = ''; }, 2000); }
+  };
+  try {
+    await navigator.clipboard.writeText(num);
+    done();
+  } catch (e) {
+    // পুরনো ব্রাউজারের জন্য ফলব্যাক
+    const ta = document.createElement('textarea');
+    ta.value = num; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e2) { alert('কপি হয়নি — নম্বরটি সিলেক্ট করে কপি করুন: ' + num); }
+    document.body.removeChild(ta);
+  }
+}
+// হাতে ক্যাশ সিলেক্ট করলে TrxID-এর ঘর লুকিয়ে যায় (ক্যাশে TrxID লাগে না)
+function toggleTrx() {
+  const cash1 = $('payMethod') && $('payMethod').value === 'হাতে ক্যাশ';
+  const w1 = $('payTrxWrap'); if (w1) w1.style.display = cash1 ? 'none' : '';
+  const n1 = $('payCashNote'); if (n1) n1.style.display = cash1 ? '' : 'none';
+  const cash2 = $('adminPayMethod') && $('adminPayMethod').value === 'হাতে ক্যাশ';
+  const w2 = $('adminPayTrxWrap'); if (w2) w2.style.display = cash2 ? 'none' : '';
+}
+// গত মাসের হিসাব — লগইন ছাড়াই সবাই দেখতে পারে (v1.2)
+async function loadLastMonth() {
+  try {
+    const j = await fetch('/api/last-month').then((r) => r.json());
+    $('lastMonthSummary').innerHTML = `<b>${esc(j.month_name)} ${j.year}</b> — মোট আয়: <b>${tk(j.income)}</b> &nbsp; মোট ব্যয়: <b>${tk(j.expense)}</b> &nbsp; বাকি: <b>${tk(j.balance)}</b>`;
+  } catch (e) { $('lastMonthSummary').textContent = '—'; }
 }
 
 // ---------- Tabs ----------
@@ -154,7 +166,7 @@ async function loadDashboard() {
     $('stMonthCard').classList.toggle('hidden', memberOnly);
     $('stMonth').textContent = tk(d.month_income) + ' — ' + tk(d.month_expense);
     $('stDues').textContent = d.payers_paid + ' / ' + d.payers_total + ' জন';
-    $('monthScopeNote').textContent = memberOnly ? 'সদস্য হিসেবে আপনি শুধু চলতি মাসের হিসাব দেখতে পারেন।' : '';
+    $('monthScopeNote').textContent = memberOnly ? 'সদস্য হিসেবে আয় ও চাঁদা শুধু চলতি মাসের দেখতে পারেন; ব্যয়ের হিসাব যেকোনো মাসের দেখতে পারেন।' : '';
     $('recentIncomeList').innerHTML = recentTable(d.recent_income || [], 'income');
     $('recentExpenseList').innerHTML = recentTable(d.recent_expense || [], 'expense');
   } catch (e) { $('recentIncomeList').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
@@ -182,18 +194,25 @@ async function loadDues() {
   try {
     const j = await api(`/api/dues?month=${m}&year=${y}`);
     const isAdmin = me && me.role === 'super_admin';
+    const isMod = me && me.is_moderator;
+    // মডারেটর চাঁদা জমা দিতে পারেন না (শুধু দেখতে পারেন) — জমা দেওয়ার কার্ড লুকিয়ে যায়
+    $('payCard').classList.toggle('hidden', !!isMod);
     // সাধারণ সদস্য: শুধু চলতি মাস — মাস বাছাইয়ের ঘর দেখানো হয় না
     $('duesMonthRow').classList.toggle('hidden', !j.can_view_all);
     $('duesMonthNote').textContent = j.can_view_all ? '' : 'চলতি মাসের চাঁদার হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ')';
     $('duesList').innerHTML = '<table><tr><th>সদস্য</th><th>মাসিক অংক</th><th>এই মাসে দিয়েছেন</th><th>সব মিলিয়ে মোট</th><th>অবস্থা</th><th></th></tr>' +
-      j.payers.map((p) => `<tr><td><div class="flex">${p.photo ? `<img class="avatar sm" src="${esc(p.photo)}">` : ''}<span><b>${esc(p.name)}</b>${p.post ? `<br><span class="muted">${esc(p.post)}</span>` : ''}</span></div></td><td>${p.monthly_amount == null ? '<span class="muted">অংক বসানো হয়নি</span>' : tk(p.monthly_amount)}</td><td><b>${tk(p.month_total)}</b></td><td>${tk(p.total_given)}</td><td>${badge(p.status)}</td><td>${isAdmin ? p.payments.map((x) => `<div style="font-size:12px">${esc(x.method)} ${tk(x.amount)} ${x.trxid ? '(' + esc(x.trxid) + ')' : ''} ${x.status === 'যাচাই বাকি' ? `<button class="btn sm" onclick="confirmPay(${x.id})">পরিশোধ করুন</button>` : ''} <button class="btn sm danger" onclick="deletePay(${x.id})">মুছুন</button></div>`).join('') : ''}</td></tr>`).join('') + '</table>' +
+      j.payers.map((p) => `<tr><td><div class="flex">${p.photo ? `<img class="avatar sm" src="${esc(p.photo)}">` : ''}<span><b>${esc(p.name)}</b>${p.post ? `<br><span class="muted">${esc(p.post)}</span>` : ''}</span></div></td><td>${p.monthly_amount == null ? '<span class="muted">অংক বসানো হয়নি</span>' : tk(p.monthly_amount)}</td><td><b>${tk(p.month_total)}</b></td><td>${tk(p.total_given)}</td><td>${badge(p.status)}</td><td>${(isAdmin || isMod) ? p.payments.map((x) => `<div style="font-size:12px">${esc(x.method)} ${tk(x.amount)} ${x.trxid ? '(' + esc(x.trxid) + ')' : ''} ${isAdmin && x.status === 'যাচাই বাকি' ? `<button class="btn sm" onclick="confirmPay(${x.id})">পরিশোধ করুন</button>` : ''} ${isAdmin ? `<button class="btn sm danger" onclick="deletePay(${x.id})">মুছুন</button>` : ''}</div>`).join('') : ''}</td></tr>`).join('') + '</table>' +
       (j.donors && j.donors.length ? '<h4 style="margin:14px 0 6px">অন্যান্য দাতা (এই মাসে)</h4><table>' + j.donors.map((d) => `<tr><td><b>${esc(d.name)}</b></td><td>${tk(d.total)}</td></tr>`).join('') + '</table>' : '');
-    $('adminDuesCard').classList.toggle('hidden', !isAdmin);
-    if (isAdmin) {
-      const all = await api('/api/members');
-      $('adminPayUser').innerHTML = all.members.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
-      const pend = j.all_payments.filter((x) => x.status === 'যাচাই বাকি');
-      $('pendingList').innerHTML = pend.length ? pend.map((x) => `<div class="flex" style="margin:6px 0"><span>${esc(x.member_name)} — ${esc(x.method)} ${tk(x.amount)} ${x.trxid ? '(' + esc(x.trxid) + ')' : ''}</span><button class="btn sm" onclick="confirmPay(${x.id})">পরিশোধ করুন</button><button class="btn sm danger" onclick="deletePay(${x.id})">মুছুন</button></div>`).join('') : '<p class="muted">যাচাই বাকি কোনো জমা নেই।</p>';
+    // যাচাই বাকি জমা: এডমিন দেখেন + পরিশোধ করেন; মডারেটর শুধু দেখেন
+    $('adminDuesCard').classList.toggle('hidden', !(isAdmin || isMod));
+    $('adminPayForm').classList.toggle('hidden', !isAdmin);
+    if (isAdmin || isMod) {
+      if (isAdmin) {
+        const all = await api('/api/members');
+        $('adminPayUser').innerHTML = all.members.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+      }
+      const pend = (j.all_payments || []).filter((x) => x.status === 'যাচাই বাকি');
+      $('pendingList').innerHTML = pend.length ? pend.map((x) => `<div class="flex" style="margin:6px 0"><span>${esc(x.member_name)} — ${esc(x.method)} ${tk(x.amount)} ${x.trxid ? '(' + esc(x.trxid) + ')' : ''}</span>${isAdmin ? `<button class="btn sm" onclick="confirmPay(${x.id})">পরিশোধ করুন</button><button class="btn sm danger" onclick="deletePay(${x.id})">মুছুন</button>` : ''}</div>`).join('') : '<p class="muted">যাচাই বাকি কোনো জমা নেই।</p>';
     }
   } catch (e) { $('duesList').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
@@ -234,10 +253,12 @@ async function loadLedger(all = false) {
   try {
     const url = all ? '/api/ledger?all=1' : `/api/ledger?month=${$('ledMonth').value}&year=${$('ledYear').value}`;
     const j = await api(url);
-    // সাধারণ সদস্য: শুধু চলতি মাস — মাস বাছাই ও "সব মাস" দেখানো হয় না
-    $('ledMonthRow').classList.toggle('hidden', !j.can_view_all);
+    // ব্যয়ের ট্যাবে সবাই যেকোনো মাস দেখতে পারে (v1.2) — তাই ব্যয়ের ট্যাবে মাস বাছাই দেখানো হয়;
+    // আয়ের ট্যাবে সাধারণ সদস্য শুধু চলতি মাস দেখেন, মাস বাছাই ও "সব মাস" দেখানো হয় না
+    const showMonthRow = j.can_view_all || ledTab === 'expense';
+    $('ledMonthRow').classList.toggle('hidden', !showMonthRow);
     $('ledAllBtn').classList.toggle('hidden', !j.can_view_all);
-    $('ledMonthNote').textContent = j.can_view_all ? '' : 'চলতি মাসের হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ')';
+    $('ledMonthNote').textContent = j.can_view_all ? '' : (ledTab === 'expense' ? 'ব্যয়ের হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ') — যেকোনো মাস দেখতে পারেন।' : 'চলতি মাসের হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ')');
     const rows = j.ledger.filter((r) => r.kind === ledTab);
     const inc = j.ledger.filter((r) => r.kind === 'income').reduce((s, r) => s + Number(r.amount), 0);
     const exp = j.ledger.filter((r) => r.kind === 'expense').reduce((s, r) => s + Number(r.amount), 0);
@@ -295,15 +316,16 @@ async function deleteDoc(id) { if (!confirm('এই ডকুমেন্ট ম
 // ---------- Profile ----------
 async function loadProfile() {
   if (!token) return $('profileBox').innerHTML = '<p class="muted">লগইন করুন।</p>';
-  $('profileBox').innerHTML = `<div class="flex">${me.photo ? `<img class="avatar" src="${esc(me.photo)}">` : ''}<div><b>${esc(me.name)}</b><br><span class="muted">${esc(me.category)}${me.post ? ' — ' + esc(me.post) : ''}</span></div></div>
-  <label>নাম</label><input id="pfName" value="${esc(me.name)}">
+  const isMod = me && me.is_moderator;
+  $('profileBox').innerHTML = `<div class="flex">${me.photo ? `<img class="avatar" src="${esc(me.photo)}">` : ''}<div><b>${esc(me.name)}</b><br><span class="muted">${esc(me.category)}${me.post ? ' — ' + esc(me.post) : ''}</span>${isMod ? '<br><span class="badge">মডারেটর (শুধু দেখতে পারেন)</span>' : ''}</div></div>
+  ${isMod ? '<p class="muted">মডারেটর হিসেবে আপনি কিছু বদলাতে পারবেন না।</p>' : `<label>নাম</label><input id="pfName" value="${esc(me.name)}">
   <label>ফোন নম্বর</label><input id="pfPhone" value="${esc(me.phone || '')}">
   <label>প্রোফাইল ছবি বদলান</label><input id="pfPhoto" type="file" accept="image/*">
   <div class="flex" style="margin-top:10px"><button class="btn" onclick="saveProfile()">সেভ করুন</button></div><div id="pfMsg"></div>
   <h4 style="margin-top:16px">পিন বদলান</h4>
   <label>পুরনো পিন</label><input id="oldPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
   <label>নতুন পিন (৪ সংখ্যা)</label><input id="newPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
-  <div class="flex" style="margin-top:10px"><button class="btn" onclick="changePin()">পিন বদলান</button></div><div id="pinMsg"></div>`;
+  <div class="flex" style="margin-top:10px"><button class="btn" onclick="changePin()">পিন বদলান</button></div><div id="pinMsg"></div>`}`;
 }
 async function changePin() {
   try {
@@ -329,7 +351,7 @@ async function loadAdmin() {
   try {
     const j = await api('/api/members');
     $('payerAdminList').innerHTML = '<table><tr><th>নাম</th><th>ফোন</th><th>মাসিক চাঁদা দেয়?</th><th>মাসিক অংক (৳)</th><th></th></tr>' +
-      j.members.map((m) => `<tr><td>${esc(m.name)}${m.post ? `<br><span class="muted">${esc(m.post)}</span>` : ''}</td><td>${esc(m.phone || '—')}</td><td>${m.monthly_payer ? 'হ্যাঁ' : 'না'}</td><td><input type="number" min="0" id="amt-${m.id}" value="${m.monthly_amount ?? ''}" placeholder="অংক" style="width:110px"></td><td><button class="btn sm" onclick="savePayer(${m.id},true)">যোগ করুন</button> <button class="btn sm danger" onclick="savePayer(${m.id},false)">বাদ দিন</button> <button class="btn sm ghost" onclick="resetPin(${m.id},'${esc(m.name)}')">পিন রিসেট</button></td></tr>`).join('') + '</table>';
+      j.members.map((m) => `<tr><td>${esc(m.name)}${m.post ? `<br><span class="muted">${esc(m.post)}</span>` : ''}</td><td>${esc(m.phone || '—')}</td><td>${m.monthly_payer ? 'হ্যাঁ' : 'না'}</td><td><input type="number" min="0" id="amt-${m.id}" value="${m.monthly_amount ?? ''}" placeholder="অংক" style="width:110px"></td><td><button class="btn sm" onclick="savePayer(${m.id},true)">যোগ করুন</button> <button class="btn sm danger" onclick="savePayer(${m.id},false)">বাদ দিন</button> <button class="btn sm ghost" onclick="resetPin(${m.id},'${esc(m.name)}')">পিন সেট</button> <button class="btn sm ${m.is_moderator ? 'danger' : ''}" onclick="toggleMod(${m.id},${!!m.is_moderator})">${m.is_moderator ? 'মডারেটর বাদ দিন' : 'মডারেটর করুন'}</button></td></tr>`).join('') + '</table>';
     const s = await api('/api/settings');
     $('setPayNum').value = s.settings.payment_number || '';
     $('setPayNote').value = s.settings.payment_note || '';
@@ -359,8 +381,24 @@ async function saveSettings() {
   } catch (e) { $('setMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 async function resetPin(id, name) {
-  if (!confirm(name + '-এর পিন রিসেট করবেন? তিনি OTP দিয়ে নতুন পিন সেট করবেন।')) return;
-  try { const j = await api('/api/admin/reset-pin/' + id, { method: 'POST' }); alert(j.message); }
+  // v1.2: OTP নেই — এডমিন সরাসরি নতুন পিন সেট করে দেন (খালি রাখলে পিন মুছে যাবে)
+  const pin = prompt(name + '-এর নতুন ৪ সংখ্যার পিন লিখুন (খালি রাখলে পিন মুছে যাবে):');
+  if (pin === null) return;
+  try {
+    if (pin.trim() === '') {
+      const j = await api('/api/admin/reset-pin/' + id, { method: 'POST' });
+      alert(j.message);
+    } else if (/^\d{4}$/.test(pin.trim())) {
+      const j = await api('/api/admin/set-pin/' + id, { method: 'POST', body: JSON.stringify({ pin: pin.trim() }) });
+      alert(j.message);
+    } else {
+      alert('পিন ৪ সংখ্যার হতে হবে');
+    }
+  } catch (e) { alert(e.message); }
+}
+async function toggleMod(id, current) {
+  if (!confirm(current ? 'এই সদস্যের মডারেটর অ্যাকসেস বাদ দেবেন?' : 'এই সদস্যকে মডারেটর বানাবেন? মডারেটর সব দেখতে পারবেন, কিন্তু কিছুই বদলাতে পারবেন না।')) return;
+  try { await api('/api/admin/moderators/' + id, { method: 'PUT', body: JSON.stringify({ is_moderator: !current }) }); loadAdmin(); }
   catch (e) { alert(e.message); }
 }
 async function downloadBackup(format) {
@@ -377,4 +415,5 @@ async function downloadBackup(format) {
 }
 
 fillMonthYear();
+loadLastMonth();
 loadMe();
