@@ -9,6 +9,8 @@
 // v1.3: Latin নামে রেজিস্টার করা Super Admin-কে বাংলা সিড সদস্যের সাথে মার্জ করা,
 //       রেজিস্ট্রেশনে খালি সদস্য দাবি (claim) করা / দাবি করা নামে রেজিস্টার আটকানো,
 //       প্রোফাইলে আসল ভূমিকা, সংখ্যা ডাইনামিক (৮৫/১৪ হার্ডকোড নয়), খাত ধরন মতো দেখানো
+// v1.4: সদস্যরা ব্যয়ের ট্যাবে যেকোনো মাস দেখতে পারেন (আগে kind ছাড়া অনুরোধে সার্ভার চলতি
+//       মাসে আটকে দিতো বলে নভেম্বরের ব্যয় দেখা যেতো না); আয় আগের মতোই শুধু চলতি মাস।
 // Roles: super_admin / committee / member; মডারেটর = আলাদা ফ্ল্যাগ (is_moderator),
 //        এডমিন যাকে খুশি মডারেটর বানাতে পারেন — কমিটি মানেই মডারেটর নয়।
 // প্রথম রেজিস্টার করা ব্যবহারকারী স্বয়ংক্রিয়ভাবে Super Admin হয়।
@@ -771,26 +773,43 @@ app.get('/api/dashboard', needDb, auth, async (req, res) => {
 
 // ---------------- Ledger (আয়-ব্যয়) ----------------
 app.get('/api/ledger', needDb, auth, async (req, res) => {
-  // v1.2 নিয়ম (সার্ভারেই জোর করা হয়):
+  // v1.4 নিয়ম (সার্ভারেই জোর করা হয়):
   //  - ব্যয়: সবাই যেকোনো মাস দেখতে পারে (অনুরোধ করা মাসই দেওয়া হয়)।
   //  - আয়: সাধারণ সদস্য শুধু চলতি মাস; এডমিন/মডারেটর যেকোনো মাস।
+  //  বাগের কারণ (v1.3 পর্যন্ত): ফ্রন্টএন্ড kind ছাড়া মাস চাইতো, আর kind না থাকলে
+  //  forcedMonth() সদস্যদের চলতি মাসে আটকে দিতো — তাই ব্যয়ের ট্যাবে নভেম্বর
+  //  বাছলেও ডিসেম্বরের (খালি) হিসাব আসতো। এখন kind ছাড়া অনুরোধেও সদস্যরা
+  //  একই জবাবে পান: অনুরোধ করা মাসের ব্যয় + চলতি মাসের আয়।
   const kind = req.query.kind;
-  let month, year;
-  if (kind === 'expense') {
-    const now = new Date();
-    const m = parseInt(req.query.month, 10), y = parseInt(req.query.year, 10);
-    if (m >= 1 && m <= 12 && y >= 2026) { month = m; year = y; }
-    else { month = now.getMonth() + 1; year = now.getFullYear(); }
-  } else {
-    ({ month, year } = forcedMonth(req));
-  }
-  let rows;
+  const now = new Date();
+  const runMonth = now.getMonth() + 1, runYear = now.getFullYear();
+  const reqM = parseInt(req.query.month, 10), reqY = parseInt(req.query.year, 10);
+  const validReq = reqM >= 1 && reqM <= 12 && reqY >= 2026;
+  const reqMonth = validReq ? reqM : runMonth; // অনুরোধ করা মাস (বৈধ হলে), নাহলে চলতি মাস
+  const reqYear = validReq ? reqY : runYear;
+  let month, year, rows;
   if (req.query.all === '1' && canViewAll(req.user)) {
     rows = await q(`SELECT * FROM ledger ${kind ? `WHERE kind='${kind === 'income' ? 'income' : 'expense'}'` : ''} ORDER BY entry_date DESC, id DESC LIMIT 100`);
+    month = reqMonth; year = reqYear;
+  } else if (kind === 'expense') {
+    // ব্যয়: সবার জন্য অনুরোধ করা মাস (আগের মতোই)
+    month = reqMonth; year = reqYear;
+    rows = await q(`SELECT * FROM ledger WHERE month=$1 AND year=$2 AND kind='expense' ORDER BY entry_date DESC, id DESC`, [month, year]);
+  } else if (kind === 'income') {
+    // আয়: সদস্য শুধু চলতি মাস, এডমিন/মডারেটর অনুরোধ করা মাস (আগের মতোই)
+    ({ month, year } = forcedMonth(req));
+    rows = await q(`SELECT * FROM ledger WHERE month=$1 AND year=$2 AND kind='income' ORDER BY entry_date DESC, id DESC`, [month, year]);
+  } else if (canViewAll(req.user)) {
+    // এডমিন/মডারেটর, kind ছাড়া: অনুরোধ করা মাসের দুই ধরনই (আগের মতোই)
+    ({ month, year } = forcedMonth(req));
+    rows = await q(`SELECT * FROM ledger WHERE month=$1 AND year=$2 ORDER BY entry_date DESC, id DESC`, [month, year]);
   } else {
-    rows = await q(`SELECT * FROM ledger WHERE month=$1 AND year=$2 ${kind ? `AND kind='${kind === 'income' ? 'income' : 'expense'}'` : ''} ORDER BY entry_date DESC, id DESC`, [month, year]);
+    // সাধারণ সদস্য, kind ছাড়া: একই জবাবে অনুরোধ করা মাসের ব্যয় + চলতি মাসের আয়
+    month = reqMonth; year = reqYear;
+    rows = await q(`SELECT * FROM ledger WHERE (kind='expense' AND month=$1 AND year=$2) OR (kind='income' AND month=$3 AND year=$4) ORDER BY entry_date DESC, id DESC`,
+      [reqMonth, reqYear, runMonth, runYear]);
   }
-  res.json({ ledger: rows.rows, month, year, can_view_all: canViewAll(req.user), expense_any_month: true });
+  res.json({ ledger: rows.rows, month, year, run_month: runMonth, run_year: runYear, can_view_all: canViewAll(req.user), expense_any_month: true });
 });
 
 function validEntryDate(d) {
