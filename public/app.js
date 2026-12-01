@@ -6,6 +6,12 @@ const $ = (id) => document.getElementById(id);
 const tk = (n) => '৳' + Number(n || 0).toLocaleString('en-US');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+// ভূমিকার লেবেল — হেডার আর প্রোফাইল দুই জায়গায় একই নিয়ম (v1.3)
+function roleLabel(u) {
+  if (!u) return '';
+  return u.role === 'super_admin' ? 'Super Admin' : u.is_moderator ? 'মডারেটর' : u.role === 'committee' ? 'কমিটি' : 'সদস্য';
+}
+
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) } });
   const j = await r.json().catch(() => ({}));
@@ -63,7 +69,7 @@ function setSession(t, user) {
   token = t; localStorage.setItem('alfalah_token', t); me = user;
   $('authCard').classList.add('hidden');
   $('loginBtn').classList.add('hidden'); $('logoutBtn').classList.remove('hidden');
-  $('whoBox').textContent = user.name + (user.role === 'super_admin' ? ' (Super Admin)' : user.is_moderator ? ' (মডারেটর)' : user.role === 'committee' ? ' (কমিটি)' : ' (সদস্য)');
+  $('whoBox').textContent = user.name + ' (' + roleLabel(user) + ')';
   if (user.role === 'super_admin') $('adminTab').classList.remove('hidden');
   loadDashboard(); go('home');
 }
@@ -83,7 +89,7 @@ async function loadMe() {
     const j = await api('/api/me');
     me = j.user;
     $('loginBtn').classList.add('hidden'); $('logoutBtn').classList.remove('hidden');
-    $('whoBox').textContent = me.name + (me.role === 'super_admin' ? ' (Super Admin)' : me.is_moderator ? ' (মডারেটর)' : me.role === 'committee' ? ' (কমিটি)' : ' (সদস্য)');
+    $('whoBox').textContent = me.name + ' (' + roleLabel(me) + ')';
     if (me.role === 'super_admin') $('adminTab').classList.remove('hidden');
     loadDashboard();
   } catch (e) { /* লগইন ছাড়া হোম দেখা যাবে */ }
@@ -177,6 +183,8 @@ async function loadMembers() {
   if (!token) return $('memberList').innerHTML = '<p class="muted">দেখতে লগইন করুন।</p>';
   try {
     const j = await api('/api/members'); members = j.members;
+    // সংখ্যাটা আসল সারি থেকে আসে — ৮৫ হার্ডকোড নয় (v1.3)
+    $('membersTitle').textContent = 'সদস্যবৃন্দ (' + members.length + ' জন)';
     const groups = {};
     members.forEach((m) => { (groups[m.category] = groups[m.category] || []).push(m); });
     $('memberList').innerHTML = Object.entries(groups).map(([cat, list]) => `<h4 style="margin:12px 0 6px">${esc(cat)} — ${list.length} জন</h4>` +
@@ -185,14 +193,19 @@ async function loadMembers() {
 }
 
 // ---------- Dues ----------
+let duesSeq = 0; // পুরনো অনুরোধের জবাব নতুনটাকে ওভাররাইট করতে পারবে না (v1.3)
 function badge(s) {
   return s === 'পরিশোধ' ? '<span class="badge ok">পরিশোধ</span>' : s === 'আংশিক' ? '<span class="badge part">আংশিক</span>' : s === 'যাচাই বাকি' ? '<span class="badge pend">যাচাই বাকি</span>' : '<span class="badge due">বাকি</span>';
 }
 async function loadDues() {
   if (!token) return $('duesList').innerHTML = '<p class="muted">দেখতে লগইন করুন।</p>';
+  const my = ++duesSeq;
   const m = $('duesMonth').value, y = $('duesYear').value;
   try {
     const j = await api(`/api/dues?month=${m}&year=${y}`);
+    if (my !== duesSeq) return; // এর মধ্যে নতুন অনুরোধ গেলে এই পুরনো জবাব দেখানো হবে না
+    // নিয়মিত চাঁদা দেয় এমন সদস্যের আসল সংখ্যা — ১৪ হার্ডকোড নয় (v1.3)
+    $('duesPayerNote').textContent = 'প্রতি মাসে নিয়মিত চাঁদা দেয় ' + j.payers.length + ' জন। প্রত্যেকের মাসিক অংক আলাদা করে এডমিন বসান।';
     const isAdmin = me && me.role === 'super_admin';
     const isMod = me && me.is_moderator;
     // মডারেটর চাঁদা জমা দিতে পারেন না (শুধু দেখতে পারেন) — জমা দেওয়ার কার্ড লুকিয়ে যায়
@@ -235,24 +248,36 @@ async function deletePay(id) { if (!confirm('এই জমা মুছে ফ�
 
 // ---------- Ledger (আয় ও ব্যয় আলাদা ট্যাব) ----------
 let ledTab = 'income';
+let ledSeq = 0; // পুরনো অনুরোধের জবাব নতুনটাকে ওভাররাইট করতে পারবে না (v1.3 — প্রথম ক্লিকে ট্যাব না বদলানোর কারণ)
 function setLedTab(kind) {
   ledTab = kind;
   $('ledTabIncome').classList.toggle('on', kind === 'income');
   $('ledTabExpense').classList.toggle('on', kind === 'expense');
   loadLedger();
 }
+// খাতের তালিকা বেছে নেওয়া ধরনের (আয়/ব্যয়) মতো দেখানো হয় (v1.3 —
+// আগে সব খাত একসাথে দেখাতো বলে ধরন "আয়" থাকলেও প্রথমে ব্যয়ের খাত সিলেক্ট থাকতো)
+function renderLedCats() {
+  const kind = $('ledKind') ? $('ledKind').value : 'income';
+  const prev = $('ledCat') ? $('ledCat').value : '';
+  const list = categories.filter((c) => c.kind === kind);
+  $('ledCat').innerHTML = list.map((c) => `<option value="${esc(c.name)}">${esc(c.name)} (${c.kind === 'income' ? 'আয়' : 'ব্যয়'})</option>`).join('');
+  if (prev && list.some((c) => c.name === prev)) $('ledCat').value = prev;
+}
 async function loadCats() {
   try { const j = await api('/api/categories'); categories = j.categories; } catch (e) { categories = []; }
-  $('ledCat').innerHTML = categories.map((c) => `<option value="${esc(c.name)}">${esc(c.name)} (${c.kind === 'income' ? 'আয়' : 'ব্যয়'})</option>`).join('');
+  renderLedCats();
 }
 async function loadLedger(all = false) {
   if (!token) return $('ledgerList').innerHTML = '<p class="muted">দেখতে লগইন করুন।</p>';
+  const my = ++ledSeq;
   await loadCats();
   const isAdmin = me && me.role === 'super_admin';
   $('ledgerFormCard').classList.toggle('hidden', !isAdmin);
   try {
     const url = all ? '/api/ledger?all=1' : `/api/ledger?month=${$('ledMonth').value}&year=${$('ledYear').value}`;
     const j = await api(url);
+    if (my !== ledSeq) return; // এর মধ্যে নতুন অনুরোধ গেলে এই পুরনো জবাব দেখানো হবে না
     // ব্যয়ের ট্যাবে সবাই যেকোনো মাস দেখতে পারে (v1.2) — তাই ব্যয়ের ট্যাবে মাস বাছাই দেখানো হয়;
     // আয়ের ট্যাবে সাধারণ সদস্য শুধু চলতি মাস দেখেন, মাস বাছাই ও "সব মাস" দেখানো হয় না
     const showMonthRow = j.can_view_all || ledTab === 'expense';
@@ -317,7 +342,7 @@ async function deleteDoc(id) { if (!confirm('এই ডকুমেন্ট ম
 async function loadProfile() {
   if (!token) return $('profileBox').innerHTML = '<p class="muted">লগইন করুন।</p>';
   const isMod = me && me.is_moderator;
-  $('profileBox').innerHTML = `<div class="flex">${me.photo ? `<img class="avatar" src="${esc(me.photo)}">` : ''}<div><b>${esc(me.name)}</b><br><span class="muted">${esc(me.category)}${me.post ? ' — ' + esc(me.post) : ''}</span>${isMod ? '<br><span class="badge">মডারেটর (শুধু দেখতে পারেন)</span>' : ''}</div></div>
+  $('profileBox').innerHTML = `<div class="flex">${me.photo ? `<img class="avatar" src="${esc(me.photo)}">` : ''}<div><b>${esc(me.name)}</b><br><span class="muted">${esc(me.category)}${me.post ? ' — ' + esc(me.post) : ''}</span><br><span>ভূমিকা: <b>${esc(roleLabel(me))}</b></span>${isMod ? '<br><span class="badge">মডারেটর (শুধু দেখতে পারেন)</span>' : ''}</div></div>
   ${isMod ? '<p class="muted">মডারেটর হিসেবে আপনি কিছু বদলাতে পারবেন না।</p>' : `<label>নাম</label><input id="pfName" value="${esc(me.name)}">
   <label>ফোন নম্বর</label><input id="pfPhone" value="${esc(me.phone || '')}">
   <label>প্রোফাইল ছবি বদলান</label><input id="pfPhoto" type="file" accept="image/*">
@@ -347,7 +372,7 @@ async function saveProfile() {
 async function loadAdmin() {
   if (!me || me.role !== 'super_admin') return;
   await loadCats();
-  $('catList').innerHTML = categories.map((c) => `<div class="flex" style="margin:6px 0"><span style="flex:1">${esc(c.name)} (${c.kind === 'income' ? 'আয়' : 'ব্যয়'})</span><button class="btn sm" onclick="renameCategory(${c.id},'${esc(c.name)}')">নাম বদলান</button><button class="btn sm danger" onclick="deleteCategory(${c.id})">মুছুন</button></div>`).join('');
+  $('catList').innerHTML = categories.map((c) => `<div class="flex" style="margin:6px 0"><span style="flex:1">${esc(c.name)} (${c.kind === 'income' ? 'আয়' : 'ব্যয়'})</span><button class="btn sm" onclick="renameCategory(${c.id},'${esc(c.name)}','${c.kind}')">নাম বদলান</button><button class="btn sm danger" onclick="deleteCategory(${c.id})">মুছুন</button></div>`).join('');
   try {
     const j = await api('/api/members');
     $('payerAdminList').innerHTML = '<table><tr><th>নাম</th><th>ফোন</th><th>মাসিক চাঁদা দেয়?</th><th>মাসিক অংক (৳)</th><th></th></tr>' +
@@ -361,10 +386,11 @@ async function addCategory() {
   try { await api('/api/categories', { method: 'POST', body: JSON.stringify({ name: $('catName').value.trim(), kind: $('catKind').value }) }); $('catName').value = ''; loadAdmin(); loadCats(); }
   catch (e) { alert(e.message); }
 }
-async function renameCategory(id, old) {
+async function renameCategory(id, old, kind) {
   const name = prompt('খাতের নতুন নাম:', old);
   if (!name) return;
-  try { await api('/api/categories/' + id, { method: 'PUT', body: JSON.stringify({ name, kind: 'expense' }) }); loadAdmin(); } catch (e) { alert(e.message); }
+  // নাম বদলালে খাতের ধরন (আয়/ব্যয়) যেমন ছিল তেমনই থাকে — আগে ভুল করে সবসময় "ব্যয়" হয়ে যেতো (v1.3)
+  try { await api('/api/categories/' + id, { method: 'PUT', body: JSON.stringify({ name, kind: kind || 'expense' }) }); loadAdmin(); } catch (e) { alert(e.message); }
 }
 async function deleteCategory(id) { if (!confirm('এই খাত মুছে ফেলবেন?')) return; try { await api('/api/categories/' + id, { method: 'DELETE' }); loadAdmin(); } catch (e) { alert(e.message); } }
 async function savePayer(id, on) {

@@ -79,7 +79,7 @@
 
   <!-- সদস্য -->
   <section id="tab-members" class="hidden">
-    <div class="card"><h3>সদস্যবৃন্দ (৮৫ জন)</h3>
+    <div class="card"><h3 id="membersTitle">সদস্যবৃন্দ</h3>
       <div id="memberList"></div>
     </div>
   </section>
@@ -94,7 +94,7 @@
         <button class="btn" style="align-self:flex-end" onclick="loadDues()">দেখুন</button>
       </div>
       <p id="duesMonthNote" class="muted"></p>
-      <p class="muted">প্রতি মাসে নিয়মিত চাঁদা দেয় ১৪ জন। প্রত্যেকের মাসিক অংক আলাদা করে এডমিন বসান।</p>
+      <p class="muted" id="duesPayerNote">মাসিক চাঁদা দেয় এমন সদস্যদের তালিকা। প্রত্যেকের মাসিক অংক আলাদা করে এডমিন বসান।</p>
       <div id="duesList"></div>
     </div>
     <div class="card" id="payCard">
@@ -150,7 +150,7 @@
     <div class="card hidden" id="ledgerFormCard">
       <h3>নতুন এন্ট্রি (শুধু এডমিন)</h3>
       <div class="grid2">
-        <div><label>ধরন</label><select id="ledKind"><option value="income">আয়</option><option value="expense">ব্যয়</option></select></div>
+        <div><label>ধরন</label><select id="ledKind" onchange="renderLedCats()"><option value="income">আয়</option><option value="expense">ব্যয়</option></select></div>
         <div><label>খাত</label><select id="ledCat"></select></div>
         <div><label>টাকার অংক</label><input id="ledAmount" type="number" min="1"></div>
         <div><label>তারিখ</label><input id="ledDate" type="date" min="2026-06-03"></div>
