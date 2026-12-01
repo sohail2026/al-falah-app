@@ -277,7 +277,7 @@ const DONOR_MAP = {
   'Harun Akondo': 'হারুন মিয়া',
   'Shofiqul Akondo': 'শরীফ আকন্দ',
   'F A Faruk': 'ফারুক মিয়া',
-  'Mahadi Hasan Naeem': 'মাহাদি হাসান নাঈম',
+  'Mahadi Hasan Naeem': 'মোঃ নাঈর মিয়া', // v1.5: মালিক নিশ্চিত করেছেন Mahadi Hasan Naeem আর কমিটির মোঃ নাঈর মিয়া একই ব্যক্তি
 };
 // চাউল কালেকশনের মতো সমষ্টিগত এন্ট্রি কোনো ব্যক্তির দান নয় — মেলানো যাবে না
 const NON_PERSON_ENTRIES = new Set(['চাউল কালেকশন', 'মহল্লা থেকে চাঁদা কালেকশন', 'মহল্লা চাঁদা কালেকশন']);
@@ -911,7 +911,7 @@ app.get('/api/dues', needDb, auth, async (req, res) => {
   // যেসব জমা মাসিক তালিকার বাইরের নামে আছে, সেগুলোও দেখাই
   const payerIds = new Set(payers.rows.map((p) => p.id));
   const extra = rows.rows.filter((r) => r.user_id && !payerIds.has(r.user_id));
-  // ওই মাসের দাতা যারা ৮৫ জনের তালিকায় নেই (যেমন নভেম্বরের শফিকুল ইসলাম, মাহাদি হাসান নাঈম)
+  // ওই মাসের দাতা যারা ৮৫ জনের তালিকায় নেই (যেমন নভেম্বরের শফিকুল ইসলাম)
   const donors = mt.donors;
   res.json({ month, year, can_view_all: canViewAll(req.user), payers: list, extra_payments: extra, all_payments: rows.rows, donors });
 });
