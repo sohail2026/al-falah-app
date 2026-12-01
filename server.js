@@ -77,7 +77,7 @@ const q = (text, params) => pool.query(text, params);
 const SEED_MEMBERS = [
   // কার্যনির্বাহী কমিটি — ১৬ জন
   ['তাহসান আহমেদ সোহেল', 'কার্যনির্বাহী কমিটি', 'সভাপতি', 'committee'],
-  ['মোঃ নাঈর মিয়া', 'কার্যনির্বাহী কমিটি', 'সিনিয়র সহ-সভাপতি', 'committee'],
+  ['মেহেদী হাসান নাঈম', 'কার্যনির্বাহী কমিটি', 'সিনিয়র সহ-সভাপতি', 'committee'],
   ['মোঃ আলম আকন্দ', 'কার্যনির্বাহী কমিটি', 'সহ-সভাপতি', 'committee'],
   ['শাফায়েত আলম', 'কার্যনির্বাহী কমিটি', 'সাধারণ সম্পাদক', 'committee'],
   ['মোঃ শামীম মিয়া', 'কার্যনির্বাহী কমিটি', 'সাংগঠনিক সম্পাদক', 'committee'],
@@ -118,7 +118,7 @@ const SEED_MEMBERS = [
   ['ইয়াসিন মিয়া', 'সাধারণ সদস্য', '', 'member'],
   ['তোফায়েল মিয়া', 'সাধারণ সদস্য', '', 'member'],
   ['ইমন মিয়া', 'সাধারণ সদস্য', '', 'member'],
-  ['শরীফ মিয়া', 'সাধারণ সদস্য', '', 'member'],
+  ['শরিফুল ইসলাম', 'সাধারণ সদস্য', '', 'member'],
   ['জুনায়ীদ মিয়া', 'সাধারণ সদস্য', '', 'member'],
   ['বায়েজিদ মিয়া', 'সাধারণ সদস্য', '', 'member'],
   ['মুন্তাকিম মিয়া', 'সাধারণ সদস্য', '', 'member'],
@@ -170,7 +170,7 @@ const SEED_MEMBERS = [
 const MONTHLY_PAYERS = [
   'তাহসান আহমেদ সোহেল', 'শাফায়েত আলম', 'হারুন মিয়া', 'শরীফ আকন্দ',
   'এমদাদুল মিয়া', 'মোঃ শামীম মিয়া', 'মোঃ খাইরুল আকন্দ', 'ফারুক মিয়া',
-  'শরীফ মিয়া', 'জুয়েল মিয়া', 'জুনায়ীদ মিয়া', 'মাহবুব আলম কামরুল',
+  'শরিফুল ইসলাম', 'জুয়েল মিয়া', 'জুনায়ীদ মিয়া', 'মাহবুব আলম কামরুল',
   'আল-মাসুদ আকন্দ', 'হাসান হায়দার',
 ];
 
@@ -272,12 +272,12 @@ const DONOR_MAP = {
   'Tahsan Ahmad Sohel': 'তাহসান আহমেদ সোহেল',
   'HM Shamim Hasan': 'মোঃ শামীম মিয়া',
   'Amdadul Hok': 'এমদাদুল মিয়া',
-  'Shofiqul Islam': 'শফিকুল ইসলাম',
+  'Shofiqul Islam': 'শরিফুল ইসলাম', // v1.6: মালিক নিশ্চিত করেছেন Shofiqul Islam আর সদস্য শরিফুল ইসলাম একই ব্যক্তি (আগে ভুল করে 'শফিকুল ইসলাম' লেখা ছিল, এমন সদস্য নেই)
   'Khairul Islam': 'মোঃ খাইরুল আকন্দ',
   'Harun Akondo': 'হারুন মিয়া',
   'Shofiqul Akondo': 'শরীফ আকন্দ',
   'F A Faruk': 'ফারুক মিয়া',
-  'Mahadi Hasan Naeem': 'মোঃ নাঈর মিয়া', // v1.5: মালিক নিশ্চিত করেছেন Mahadi Hasan Naeem আর কমিটির মোঃ নাঈর মিয়া একই ব্যক্তি
+  'Mahadi Hasan Naeem': 'মেহেদী হাসান নাঈম', // v1.6: সদস্যের আসল নাম "মোঃ নাঈর মিয়া" থেকে "মেহেদী হাসান নাঈম" করা হয়েছে (মালিকের কথা মতো); লেজারের English নাম "Mahadi Hasan Naeem" যেমন আছে তেমনই আছে
 };
 // চাউল কালেকশনের মতো সমষ্টিগত এন্ট্রি কোনো ব্যক্তির দান নয় — মেলানো যাবে না
 const NON_PERSON_ENTRIES = new Set(['চাউল কালেকশন', 'মহল্লা থেকে চাঁদা কালেকশন', 'মহল্লা চাঁদা কালেকশন']);
@@ -341,6 +341,30 @@ async function migrateV13() {
   } catch (e) {
     // মার্জ না হলে অ্যাপ বন্ধ হবে না — পরের রিস্টার্টে আবার চেষ্টা হবে (idempotent)
     console.error('[migrateV13] মার্জ হয়নি:', e.message);
+  }
+}
+
+// v1.6 নাম ঠিক (একবারের, idempotent):
+// "মোঃ নাঈর মিয়া" → "মেহেদী হাসান নাঈম", "শরীফ মিয়া" → "শরিফুল ইসলাম" —
+// মালিক নিশ্চিত করেছেন এই দুটোই আসল নাম। শুধু নাম বদলায়; id/seq/পদ/role/
+// মাসিক চাঁদা সব আগের মতোই থাকে। নতুন নামের সারি আগে থেকে থাকলে কিছুই হয় না।
+const RENAME_V16 = [
+  ['মোঃ নাঈর মিয়া', 'মেহেদী হাসান নাঈম'],
+  ['শরীফ মিয়া', 'শরিফুল ইসলাম'],
+];
+async function migrateV16() {
+  try {
+    for (const [oldName, newName] of RENAME_V16) {
+      const oldRow = await q(`SELECT id FROM users WHERE name=$1`, [oldName]);
+      if (!oldRow.rows.length) continue; // পুরনো নামের সারি নেই — আগেই বদলে গেছে
+      const newRow = await q(`SELECT id FROM users WHERE name=$1`, [newName]);
+      if (newRow.rows.length) { console.log(`[migrateV16] ${newName} আগেই আছে — ${oldName} বদলানো হয়নি`); continue; }
+      await q(`UPDATE users SET name=$1 WHERE name=$2`, [newName, oldName]);
+      console.log(`[migrateV16] নাম বদলেছে: ${oldName} → ${newName}`);
+    }
+  } catch (e) {
+    // নাম না বদলালে অ্যাপ বন্ধ হবে না — পরের রিস্টার্টে আবার চেষ্টা হবে (idempotent)
+    console.error('[migrateV16] নাম বদল হয়নি:', e.message);
   }
 }
 
@@ -494,6 +518,7 @@ async function initDb() {
     await migrateV11();
     await migrateV12();
     await migrateV13();
+    await migrateV16();
     await seed();
     dbReady = true;
     console.log('[db] ready');
@@ -911,7 +936,7 @@ app.get('/api/dues', needDb, auth, async (req, res) => {
   // যেসব জমা মাসিক তালিকার বাইরের নামে আছে, সেগুলোও দেখাই
   const payerIds = new Set(payers.rows.map((p) => p.id));
   const extra = rows.rows.filter((r) => r.user_id && !payerIds.has(r.user_id));
-  // ওই মাসের দাতা যারা ৮৫ জনের তালিকায় নেই (যেমন নভেম্বরের শফিকুল ইসলাম)
+  // ওই মাসের দাতা যারা ৮৫ জনের তালিকায় নেই (তালিকার বাইরের কারো অনুদান)
   const donors = mt.donors;
   res.json({ month, year, can_view_all: canViewAll(req.user), payers: list, extra_payments: extra, all_payments: rows.rows, donors });
 });
@@ -1056,4 +1081,4 @@ if (require.main === module) {
   });
 }
 // পরীক্ষার জন্য (test-v13.js সরাসরি require করে): সার্ভার চালু না করে DB ও মাইগ্রেশন ব্যবহার করা যায়
-module.exports = { app, initDb, migrateV13, isDbReady: () => dbReady, query: (text, params) => pool.query(text, params) };
+module.exports = { app, initDb, migrateV13, migrateV16, isDbReady: () => dbReady, query: (text, params) => pool.query(text, params) };
