@@ -6,6 +6,9 @@
 // Auth: ফোন নম্বর বা Gmail + ৪ সংখ্যার PIN (v1.2: OTP পুরোপুরি তুলে দেওয়া হয়েছে)
 // v1.2: হাতে ক্যাশ পেমেন্ট, OTP নেই, কপি বাটন, গত মাসের সারাংশ, মডারেটর রোল,
 //       ব্যয় যেকোনো মাসে সবাই দেখতে পারে, চলতি মাসের হিসাব কনফার্ম হওয়ার পরেই দেখায়
+// v1.3: Latin নামে রেজিস্টার করা Super Admin-কে বাংলা সিড সদস্যের সাথে মার্জ করা,
+//       রেজিস্ট্রেশনে খালি সদস্য দাবি (claim) করা / দাবি করা নামে রেজিস্টার আটকানো,
+//       প্রোফাইলে আসল ভূমিকা, সংখ্যা ডাইনামিক (৮৫/১৪ হার্ডকোড নয়), খাত ধরন মতো দেখানো
 // Roles: super_admin / committee / member; মডারেটর = আলাদা ফ্ল্যাগ (is_moderator),
 //        এডমিন যাকে খুশি মডারেটর বানাতে পারেন — কমিটি মানেই মডারেটর নয়।
 // প্রথম রেজিস্টার করা ব্যবহারকারী স্বয়ংক্রিয়ভাবে Super Admin হয়।
@@ -287,6 +290,58 @@ async function migrateV12() {
   await addColumn('users', 'is_moderator', 'BOOLEAN NOT NULL DEFAULT FALSE');
 }
 
+// একই কানেকশনে ট্রানজাকশন চালানো (মার্জের জন্য) — pg-mem-এও চলে;
+// connect() না থাকলে ট্রানজাকশন ছাড়াই ক্রমান্বয়ে চালানো হয়।
+async function withTransaction(fn) {
+  let client = null;
+  try { if (pool && typeof pool.connect === 'function') client = await pool.connect(); } catch (e) { client = null; }
+  if (!client) { await fn(q); return; }
+  try {
+    await client.query('BEGIN');
+    await fn((text, params) => client.query(text, params));
+    await client.query('COMMIT');
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    throw e;
+  } finally { client.release(); }
+}
+
+// v1.3 মার্জ (একবারের, idempotent, ট্রানজাকশনে):
+// Latin "Tahsan Ahmad Sohel" নামে রেজিস্টার করা Super Admin-কে বাংলা সিড
+// "তাহসান আহমেদ সোহেল"-এর সাথে মার্জ করা — নতুন সারি নয়, সিড সারিটাই
+// Super Admin হবে। কোনো সারি না থাকলে বা ইতিমধ্যে মার্জ হয়ে গেলে কিছুই হয় না।
+const MERGE_LATIN_NAME = 'Tahsan Ahmad Sohel';
+const MERGE_BN_NAME = 'তাহসান আহমেদ সোহেল';
+async function migrateV13() {
+  try {
+    const admin = await q(`SELECT * FROM users WHERE name=$1 AND role='super_admin'`, [MERGE_LATIN_NAME]);
+    if (!admin.rows.length) return; // মার্জ করার মতো Latin অ্যাকাউন্ট নেই
+    const seed = await q(`SELECT * FROM users WHERE name=$1 AND login_id IS NULL AND phone IS NULL AND pin_hash IS NULL`, [MERGE_BN_NAME]);
+    if (!seed.rows.length) { console.log('[migrateV13] বাংলা সিড সারিটি আর খালি নেই — মার্জ করা হয়নি'); return; }
+    const a = admin.rows[0], s = seed.rows[0];
+    if (a.id === s.id) return;
+    await withTransaction(async (tq) => {
+      // ১. Latin সারির সাথে জড়িত সব রেফারেন্স সিড সারিতে ঘুরিয়ে দেওয়া
+      await tq(`UPDATE dues SET user_id=$1 WHERE user_id=$2`, [s.id, a.id]);
+      await tq(`UPDATE dues SET created_by=$1 WHERE created_by=$2`, [s.id, a.id]);
+      await tq(`UPDATE ledger SET created_by=$1 WHERE created_by=$2`, [s.id, a.id]);
+      await tq(`UPDATE documents SET created_by=$1 WHERE created_by=$2`, [s.id, a.id]);
+      await tq(`UPDATE sessions SET user_id=$1 WHERE user_id=$2`, [s.id, a.id]);
+      // ২. Latin সারি মোছা — login_id UNIQUE বলে সিড সারিতে লগইন বসানোর আগেই মুছতে হবে,
+      //    নাহলে একই লগইন দুই সারিতে থাকায় ডাটাবেজ আটকে দেবে (এমনকি ট্রানজাকশনের ভিতরেও)।
+      await tq(`DELETE FROM users WHERE id=$1`, [a.id]);
+      // ৩. সিড সারিতে এডমিনের লগইন/ফোন/ইমেইল/PIN/ছবি বসানো (ছবি: এডমিনের না থাকলে সিডেরটাই থাকে);
+      //    সিড সারির ক্যাটাগরি/পদ/seq/মাসিক চাঁদা যেমন ছিল তেমনই থাকে।
+      await tq(`UPDATE users SET login_id=$1, phone=$2, email=$3, pin_hash=$4, photo=COALESCE($5, photo), role='super_admin' WHERE id=$6`,
+        [a.login_id, a.phone, a.email, a.pin_hash, a.photo, s.id]);
+    });
+    console.log(`[migrateV13] মার্জ হয়েছে: Latin Super Admin (id ${a.id}) → বাংলা সিড সদস্য (id ${s.id})`);
+  } catch (e) {
+    // মার্জ না হলে অ্যাপ বন্ধ হবে না — পরের রিস্টার্টে আবার চেষ্টা হবে (idempotent)
+    console.error('[migrateV13] মার্জ হয়নি:', e.message);
+  }
+}
+
 async function migrateV11() {
   await addColumn('users', 'seq', 'INTEGER');
   await addColumn('users', 'pin_hash', 'TEXT');
@@ -436,6 +491,7 @@ async function initDb() {
     for (const s of SCHEMA) await q(s);
     await migrateV11();
     await migrateV12();
+    await migrateV13();
     await seed();
     dbReady = true;
     console.log('[db] ready');
@@ -520,16 +576,21 @@ app.post('/api/auth/register', needDb, async (req, res) => {
     if (dup.rows.length) return res.status(400).json({ error: 'এই নম্বর/ইমেইল দিয়ে আগেই অ্যাকাউন্ট আছে। লগইন করুন।' });
     const claimed = await q(`SELECT COUNT(*) c FROM users WHERE login_id IS NOT NULL`, []);
     const isFirst = Number(claimed.rows[0].c) === 0;
-    // তালিকার নামের সাথে মিললে সেই সদস্যের পদ/ক্যাটাগরি/রোলই থাকবে
-    const match = await q(`SELECT * FROM users WHERE name=$1 AND login_id IS NULL`, [cleanName]);
+    // তালিকার নামের সাথে মিললে সেই সদস্যের পদ/ক্যাটাগরি/রোলই থাকবে (v1.3 — দাবি/claim):
+    // একই নামে খালি (ফোন/PIN/লগইন নেই) সদস্য থাকলে নতুন সারি না বানিয়ে সেই সারিটাই
+    // দাবি করা হয়; নামটি আগেই দাবি করা থাকলে (ফোন/PIN আছে) রেজিস্টার হয় না।
+    const sameName = await q(`SELECT * FROM users WHERE name=$1 ORDER BY id`, [cleanName]);
+    const unclaimed = sameName.rows.find((r) => !r.login_id && !r.phone && !r.pin_hash);
     let user;
-    if (match.rows.length) {
-      const m = match.rows[0];
+    if (unclaimed) {
+      const m = unclaimed;
       const role = isFirst ? 'super_admin' : m.role;
       const upd = await q(`UPDATE users SET login_id=$1, phone=$2, email=$3, photo=$4, role=$5, pin_hash=$6 WHERE id=$7 RETURNING *`,
         [lid, isPhone(cleanPhone) ? cleanPhone : null, isEmail(cleanPhone) ? cleanPhone : (isEmail(lid) ? lid : null),
          photo || m.photo, role, hash(String(pin).trim()), m.id]);
       user = upd.rows[0];
+    } else if (sameName.rows.length) {
+      return res.status(400).json({ error: 'এই নামে অ্যাকাউন্ট আগেই আছে। নামটি আপনার হলে এডমিনের সাথে যোগাযোগ করুন।' });
     } else {
       const ins = await q(`INSERT INTO users (login_id, phone, email, name, photo, category, role, pin_hash)
         VALUES ($1,$2,$3,$4,$5,'সাধারণ সদস্য',$6,$7) RETURNING *`,
@@ -968,8 +1029,12 @@ app.delete('/api/documents/:id', needDb, auth, adminOnly, async (req, res) => {
 
 // ---------------- Start ----------------
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
-initDb();
-app.listen(PORT, () => {
-  console.log(`আল-ফালাহ অ্যাপ চলছে: http://localhost:${PORT}`);
-  if (!pool) console.log('সতর্কতা: DATABASE_URL নেই — হোম পেজ খুলবে, কিন্তু API 503 দেবে।');
-});
+if (require.main === module) {
+  initDb();
+  app.listen(PORT, () => {
+    console.log(`আল-ফালাহ অ্যাপ চলছে: http://localhost:${PORT}`);
+    if (!pool) console.log('সতর্কতা: DATABASE_URL নেই — হোম পেজ খুলবে, কিন্তু API 503 দেবে।');
+  });
+}
+// পরীক্ষার জন্য (test-v13.js সরাসরি require করে): সার্ভার চালু না করে DB ও মাইগ্রেশন ব্যবহার করা যায়
+module.exports = { app, initDb, migrateV13, isDbReady: () => dbReady, query: (text, params) => pool.query(text, params) };
