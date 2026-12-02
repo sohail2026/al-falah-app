@@ -8,6 +8,9 @@
 //  ৩. শামীম মার্জ — সিড "মোঃ শামীম মিয়া" + রেজিস্টার করা "মোঃ শামীম হাসান" এক করে
 //     নাম "মোঃ শামীম হাসান"; পদ/মডারেটর/মাসিক চাঁদা ৳২০০/ফোন 01920156473 ঠিক থাকে।
 //  ৪. এডমিন যেকোনো সদস্যের প্রোফাইল এডিট করতে পারেন (নাম/ফোন/ক্যাটাগরি/পদ/role/চাঁদা/ছবি)।
+//  ৫. মডারেটর নিজের চাঁদা দিতে পারেন (v1.7-এ যোগ — মালিক ধরিয়ে দিয়েছেন ২০২৬-১২-০২:
+//     সার্ভারে /api/dues/pay থেকে modReadOnly তুলে দেওয়া হয়েছে, ক্লায়েন্টে জমা কার্ড খুলে দেওয়া হয়েছে;
+//     অন্যের নামে জমা এখনো শুধু Super Admin দিতে পারেন)।
 process.env.USE_PGMEM = 'true';
 const crypto = require('crypto');
 const srv = require('./server.js');
@@ -194,6 +197,8 @@ async function main() {
   check("DONOR_MAP-এ 'HM Shamim Hasan' → 'মোঃ শামীম হাসান'", src.includes("'HM Shamim Hasan': 'মোঃ শামীম হাসান'"));
   check("সিডে 'মোঃ শামীম হাসান' (কার্যনির্বাহী কমিটি, সাংগঠনিক সম্পাদক)", src.includes("'মোঃ শামীম হাসান', 'কার্যনির্বাহী কমিটি', 'সাংগঠনিক সম্পাদক'"));
   check("MONTHLY_PAYERS-এ 'মোঃ শামীম হাসান'", src.includes("'মোঃ শামীম হাসান'"));
+  const appjsSrc = require('fs').readFileSync('./public/app.js', 'utf8');
+  check('মডারেটরের জমা কার্ড লুকানো হয় না (v1.7)', !appjsSrc.includes("$('payCard').classList.toggle('hidden', !!isMod)"));
 
   console.log(results.join('\n'));
   console.log(`\n${pass} passed, ${fail} failed`);

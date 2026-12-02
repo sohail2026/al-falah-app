@@ -1004,7 +1004,8 @@ app.get('/api/dues', needDb, auth, async (req, res) => {
   res.json({ month, year, can_view_all: canViewAll(req.user), payers: list, extra_payments: extra, all_payments: rows.rows, donors });
 });
 
-app.post('/api/dues/pay', needDb, auth, modReadOnly, async (req, res) => {
+// v1.7: মডারেটর নিজের চাঁদা দিতে পারেন — অন্যের নামে জমা শুধু Super Admin (নিচের হ্যান্ডলারেই আটকানো)
+app.post('/api/dues/pay', needDb, auth, async (req, res) => {
   try {
     const { user_id, month, year, amount, method, trxid, entry_date } = req.body;
     const m = parseInt(month, 10), y = parseInt(year, 10);
