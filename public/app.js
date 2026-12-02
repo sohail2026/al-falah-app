@@ -208,8 +208,7 @@ async function loadDues() {
     $('duesPayerNote').textContent = 'প্রতি মাসে নিয়মিত চাঁদা দেয় ' + j.payers.length + ' জন। প্রত্যেকের মাসিক অংক আলাদা করে এডমিন বসান।';
     const isAdmin = me && me.role === 'super_admin';
     const isMod = me && me.is_moderator;
-    // মডারেটর চাঁদা জমা দিতে পারেন না (শুধু দেখতে পারেন) — জমা দেওয়ার কার্ড লুকিয়ে যায়
-    $('payCard').classList.toggle('hidden', !!isMod);
+    // v1.7: মডারেটরও নিজের চাঁদা জমা দিতে পারেন — জমা দেওয়ার কার্ড সবার জন্য খোলা (অন্যের নামে জমা শুধু এডমিনের ফর্মে)
     // সাধারণ সদস্য: শুধু চলতি মাস — মাস বাছাইয়ের ঘর দেখানো হয় না
     $('duesMonthRow').classList.toggle('hidden', !j.can_view_all);
     $('duesMonthNote').textContent = j.can_view_all ? '' : 'চলতি মাসের চাঁদার হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ')';
