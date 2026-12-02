@@ -371,18 +371,78 @@ async function saveProfile() {
 }
 
 // ---------- Admin ----------
+let adminMembers = [];
 async function loadAdmin() {
   if (!me || me.role !== 'super_admin') return;
   await loadCats();
   $('catList').innerHTML = categories.map((c) => `<div class="flex" style="margin:6px 0"><span style="flex:1">${esc(c.name)} (${c.kind === 'income' ? 'আয়' : 'ব্যয়'})</span><button class="btn sm" onclick="renameCategory(${c.id},'${esc(c.name)}','${c.kind}')">নাম বদলান</button><button class="btn sm danger" onclick="deleteCategory(${c.id})">মুছুন</button></div>`).join('');
   try {
     const j = await api('/api/members');
+    adminMembers = j.members;
     $('payerAdminList').innerHTML = '<table><tr><th>নাম</th><th>ফোন</th><th>মাসিক চাঁদা দেয়?</th><th>মাসিক অংক (৳)</th><th></th></tr>' +
-      j.members.map((m) => `<tr><td>${esc(m.name)}${m.post ? `<br><span class="muted">${esc(m.post)}</span>` : ''}</td><td>${esc(m.phone || '—')}</td><td>${m.monthly_payer ? 'হ্যাঁ' : 'না'}</td><td><input type="number" min="0" id="amt-${m.id}" value="${m.monthly_amount ?? ''}" placeholder="অংক" style="width:110px"></td><td><button class="btn sm" onclick="savePayer(${m.id},true)">যোগ করুন</button> <button class="btn sm danger" onclick="savePayer(${m.id},false)">বাদ দিন</button> <button class="btn sm ghost" onclick="resetPin(${m.id},'${esc(m.name)}')">পিন সেট</button> <button class="btn sm ${m.is_moderator ? 'danger' : ''}" onclick="toggleMod(${m.id},${!!m.is_moderator})">${m.is_moderator ? 'মডারেটর বাদ দিন' : 'মডারেটর করুন'}</button></td></tr>`).join('') + '</table>';
+      j.members.map((m) => `<tr><td>${esc(m.name)}${m.post ? `<br><span class="muted">${esc(m.post)}</span>` : ''}</td><td>${esc(m.phone || '—')}</td><td>${m.monthly_payer ? 'হ্যাঁ' : 'না'}</td><td><input type="number" min="0" id="amt-${m.id}" value="${m.monthly_amount ?? ''}" placeholder="অংক" style="width:110px"></td><td><button class="btn sm" onclick="savePayer(${m.id},true)">যোগ করুন</button> <button class="btn sm danger" onclick="savePayer(${m.id},false)">চাঁদা থেকে বাদ</button> <button class="btn sm" onclick="editMember(${m.id})">প্রোফাইল ইডিট</button> <button class="btn sm danger" onclick="deleteMember(${m.id})">সদস্য মুছুন</button> <button class="btn sm ghost" onclick="resetPin(${m.id},'${esc(m.name)}')">পিন সেট</button> <button class="btn sm ${m.is_moderator ? 'danger' : ''}" onclick="toggleMod(${m.id},${!!m.is_moderator})">${m.is_moderator ? 'মডারেটর বাদ দিন' : 'মডারেটর করুন'}</button></td></tr>`).join('') + '</table>';
+    $('mergeKeep').innerHTML = '<option value="">থাকবে যার নাম (বাছাই করুন)</option>' + j.members.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+    $('mergeDup').innerHTML = '<option value="">মিশবে যার নাম (বাছাই করুন)</option>' + j.members.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
     const s = await api('/api/settings');
     $('setPayNum').value = s.settings.payment_number || '';
     $('setPayNote').value = s.settings.payment_note || '';
   } catch (e) { $('payerAdminList').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+// সদস্যের প্রোফাইল এডিট (v1.7, শুধু এডমিন) — নাম, ফোন, ক্যাটাগরি, পদ, role,
+// মাসিক চাঁদা/অংক, ছবি। নাম বদলালে তার চাঁদা ও লেজারের নামও সার্ভারেই বদলে যায়।
+function editMember(id) {
+  const m = adminMembers.find((x) => x.id === id);
+  if (!m) return alert('সদস্য পাওয়া যায়নি');
+  $('editMemberId').value = m.id;
+  $('editName').value = m.name;
+  $('editPhone').value = m.phone || '';
+  $('editCategory').value = m.category || 'সাধারণ সদস্য';
+  $('editPost').value = m.post || '';
+  $('editRole').value = m.role === 'committee' ? 'committee' : 'member';
+  $('editPayer').checked = !!m.monthly_payer;
+  $('editAmount').value = m.monthly_amount ?? '';
+  $('editPhoto').value = '';
+  $('editMemberTitle').textContent = 'প্রোফাইল ইডিট — ' + m.name;
+  $('editMemberCard').classList.remove('hidden');
+  $('editMemberCard').scrollIntoView({ behavior: 'smooth' });
+}
+function cancelMemberEdit() { $('editMemberCard').classList.add('hidden'); }
+async function saveMemberEdit() {
+  try {
+    const id = Number($('editMemberId').value);
+    let photo;
+    const f = $('editPhoto').files[0];
+    if (f) { photo = await fileToDataURL(f); if (photo.length > 400000) throw new Error('ছবি অনেক বড়। ছোট ছবি দিন।'); }
+    const j = await api('/api/admin/members/' + id, { method: 'PUT', body: JSON.stringify({
+      name: $('editName').value.trim(), phone: $('editPhone').value.trim(),
+      category: $('editCategory').value, post: $('editPost').value.trim(),
+      role: $('editRole').value, monthly_payer: $('editPayer').checked,
+      monthly_amount: $('editPayer').checked ? ($('editAmount').value === '' ? null : Number($('editAmount').value)) : null,
+      ...(photo ? { photo } : {}) }) });
+    $('editMemberMsg').innerHTML = '<div class="okmsg">সেভ হয়েছে — ' + esc(j.user.name) + '</div>';
+    loadAdmin();
+  } catch (e) { $('editMemberMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+// সদস্য বাদ দেওয়া (v1.7, শুধু এডমিন) — টাকার হিসাব থেকে যায়, লগইন মুছে যায়।
+async function deleteMember(id) {
+  const m = adminMembers.find((x) => x.id === id);
+  if (!m) return alert('সদস্য পাওয়া যায়নি');
+  if (!confirm(m.name + ' — এই সদস্যকে বাদ দেবেন?\n\nতার চাঁদা ও আয়-ব্যয়ের হিসাব থেকে যাবে (টাকার মোট বদলাবে না), কিন্তু তার নাম তালিকা থেকে মুছে যাবে আর তার লগইন বন্ধ হয়ে যাবে।')) return;
+  try { const j = await api('/api/admin/members/' + id, { method: 'DELETE' }); alert(j.message || 'সদস্য বাদ দেওয়া হয়েছে।'); loadAdmin(); }
+  catch (e) { alert(e.message); }
+}
+// ডুপ্লিকেট নাম এক করা (v1.7, শুধু এডমিন) — দুই সারি একজনের হলে এক করে দেওয়া।
+async function mergeMembers() {
+  const keepId = Number($('mergeKeep').value), dupId = Number($('mergeDup').value);
+  if (!keepId || !dupId) { $('mergeMsg').innerHTML = '<div class="err">দুইজন সদস্যই বাছাই করুন।</div>'; return; }
+  if (keepId === dupId) { $('mergeMsg').innerHTML = '<div class="err">দুইজন আলাদা সদস্য বাছাই করুন।</div>'; return; }
+  const keep = adminMembers.find((x) => x.id === keepId), dup = adminMembers.find((x) => x.id === dupId);
+  if (!confirm('"' + (dup ? dup.name : '') + '" — "' + (keep ? keep.name : '') + '"-এর সাথে এক করবেন?\n\nডুপ্লিকেটের চাঁদা, হিসাব, মডারেটর/মাসিক চাঁদা আর লগইন — সব থাকবে যার নামে চলে যাবে, তারপর ডুপ্লিকেট নাম মুছে যাবে।')) return;
+  try {
+    const j = await api('/api/admin/members/merge', { method: 'POST', body: JSON.stringify({ keep_id: keepId, duplicate_id: dupId }) });
+    $('mergeMsg').innerHTML = '<div class="okmsg">' + esc(j.message) + '</div>';
+    loadAdmin();
+  } catch (e) { $('mergeMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 async function addCategory() {
   try { await api('/api/categories', { method: 'POST', body: JSON.stringify({ name: $('catName').value.trim(), kind: $('catKind').value }) }); $('catName').value = ''; loadAdmin(); loadCats(); }

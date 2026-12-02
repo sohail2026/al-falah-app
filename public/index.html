@@ -192,8 +192,34 @@
     </div>
     <div class="card">
       <h3>মাসিক চাঁদার তালিকা পরিচালনা</h3>
-      <p class="muted">পরে আরো কেউ নিয়মিত দিতে শুরু করলে এখান থেকে যোগ করুন। প্রত্যেকের মাসিক অংক আলাদা করে বসান।</p>
+      <p class="muted">পরে আরো কেউ নিয়মিত দিতে শুরু করলে এখান থেকে যোগ করুন। প্রত্যেকের মাসিক অংক আলাদা করে বসান। "চাঁদা থেকে বাদ" শুধু চাঁদার তালিকা থেকে বাদ দেয়; সদস্য পুরোপুরি বাদ দিতে "সদস্য মুছুন" ব্যবহার করুন।</p>
       <div id="payerAdminList"></div>
+    </div>
+    <div class="card hidden" id="editMemberCard">
+      <h3 id="editMemberTitle">প্রোফাইল ইডিট</h3>
+      <input type="hidden" id="editMemberId">
+      <div class="grid2">
+        <div><label>নাম</label><input id="editName"></div>
+        <div><label>ফোন নম্বর</label><input id="editPhone" placeholder="01XXXXXXXXX"></div>
+        <div><label>ক্যাটাগরি</label><select id="editCategory"><option>কার্যনির্বাহী কমিটি</option><option>সাধারণ সদস্য</option><option>উপদেষ্টা</option><option>অভিভাবক</option></select></div>
+        <div><label>পদ (যদি থাকে)</label><input id="editPost" placeholder="যেমন: সাংগঠনিক সম্পাদক"></div>
+        <div><label>ভূমিকা</label><select id="editRole"><option value="member">সাধারণ সদস্য</option><option value="committee">কমিটি</option></select></div>
+        <div><label>মাসিক অংক (৳)</label><input id="editAmount" type="number" min="0" placeholder="অংক"></div>
+      </div>
+      <label style="margin-top:10px"><input type="checkbox" id="editPayer" style="width:auto"> মাসিক চাঁদা দেয়</label>
+      <label>প্রোফাইল ছবি বদলান</label><input id="editPhoto" type="file" accept="image/*">
+      <div class="flex" style="margin-top:10px"><button class="btn" onclick="saveMemberEdit()">সেভ করুন</button><button class="btn ghost" onclick="cancelMemberEdit()">বাতিল</button></div>
+      <div id="editMemberMsg"></div>
+    </div>
+    <div class="card">
+      <h3>নাম এক করা (ডুপ্লিকেট ঠিক করা)</h3>
+      <p class="muted">একই ব্যক্তির নাম দুইবার থাকলে এখানে এক করে দিন — ডুপ্লিকেটের চাঁদা, হিসাব ও লগইন সব থাকবে যার নামে চলে যাবে।</p>
+      <div class="grid2">
+        <div><label>থাকবে যার নাম</label><select id="mergeKeep"></select></div>
+        <div><label>মিশবে যার নাম (ডুপ্লিকেট)</label><select id="mergeDup"></select></div>
+      </div>
+      <div class="flex" style="margin-top:10px"><button class="btn" onclick="mergeMembers()">এক করুন</button></div>
+      <div id="mergeMsg"></div>
     </div>
     <div class="card">
       <h3>হিসাব ব্যাকআপ</h3>
