@@ -62,7 +62,7 @@
 
   <!-- হোম -->
   <section id="tab-home">
-    <img class="banner" src="/group-photo.jpg" alt="সদস্যদের দলগত ছবি">
+    <div id="homeBanner"><img class="banner" src="/group-photo.jpg" alt="সদস্যদের দলগত ছবি"></div>
     <div class="stats">
       <div class="stat"><div class="n" id="stIncome">—</div><div class="l" id="lblIncome">মোট আয়</div></div>
       <div class="stat"><div class="n" id="stExpense">—</div><div class="l" id="lblExpense">মোট ব্যয়</div></div>
@@ -101,10 +101,11 @@
       <h3>চাঁদা জমা দিন</h3>
       <p id="payInfo2" class="muted">—</p>
       <div class="grid2">
+        <div id="payFormMonthRow"><label>কোন মাসের চাঁদা</label><div class="flex"><select id="payFormMonth"></select><select id="payFormYear"></select></div></div>
         <div><label>মাধ্যম</label><select id="payMethod" onchange="toggleTrx()"><option>বিকাশ</option><option>নগদ</option><option>রকেট</option><option>হাতে ক্যাশ</option></select></div>
         <div><label>টাকার অংক</label><input id="payAmount" type="number" min="1" placeholder="যেমন: 500"></div>
-        <div id="payTrxWrap"><label>TrxID</label><input id="payTrx" placeholder="TrxID লিখুন"></div>
-        <div><label>তারিখ</label><input id="payDate" type="date" min="2026-06-03"></div>
+        <div id="payTrxWrap"><label>TrxID</label><input id="payTrx" placeholder="TrxID লিখুন (বিকাশ/নগদ/রকেটে অবশ্যই)"></div>
+        <div><label>তারিখ</label><input id="payDate" type="date" min="2026-06-03" onchange="syncFormMonth('payDate','payFormMonth','payFormYear')"></div>
       </div>
       <p class="muted" id="payCashNote" style="display:none">হাতে ক্যাশ দিলে TrxID লাগবে না — জমা দিলে এডমিন যাচাই করে পরিশোধ করবেন।</p>
       <div class="flex" style="margin-top:10px"><button class="btn" onclick="submitPay()">জমা দিন</button></div>
@@ -116,10 +117,11 @@
       <p class="muted">এডমিন যেকোনো সদস্যের নামে সরাসরি জমা লিখতে পারেন (পুরনো মাসের হিসাবসহ)। যাচাই বাকি জমা এখান থেকে পরিশোধ করুন।</p>
       <div class="grid2">
         <div><label>সদস্য</label><select id="adminPayUser"></select></div>
+        <div id="adminFormMonthRow"><label>কোন মাসের চাঁদা</label><div class="flex"><select id="adminFormMonth"></select><select id="adminFormYear"></select></div></div>
         <div><label>টাকার অংক</label><input id="adminPayAmount" type="number" min="1"></div>
         <div><label>মাধ্যম</label><select id="adminPayMethod" onchange="toggleTrx()"><option>বিকাশ</option><option>নগদ</option><option>রকেট</option><option>হাতে ক্যাশ</option></select></div>
-        <div id="adminPayTrxWrap"><label>TrxID</label><input id="adminPayTrx" placeholder="TrxID (যদি থাকে)"></div>
-        <div><label>তারিখ</label><input id="adminPayDate" type="date" min="2026-06-03"></div>
+        <div id="adminPayTrxWrap"><label>TrxID</label><input id="adminPayTrx" placeholder="TrxID (বিকাশ/নগদ/রকেটে অবশ্যই)"></div>
+        <div><label>তারিখ</label><input id="adminPayDate" type="date" min="2026-06-03" onchange="syncFormMonth('adminPayDate','adminFormMonth','adminFormYear')"></div>
       </div>
       <div class="flex" style="margin-top:10px"><button class="btn" onclick="adminRecordPay()">জমা লিখুন (পরিশোধ)</button></div>
       <div id="adminPayMsg"></div>
@@ -220,6 +222,18 @@
       </div>
       <div class="flex" style="margin-top:10px"><button class="btn" onclick="mergeMembers()">এক করুন</button></div>
       <div id="mergeMsg"></div>
+    </div>
+    <div class="card">
+      <h3>হোম ব্যানার</h3>
+      <p class="muted">হোম পেজের উপরে কী দেখাবে — ছবি (দলগত ছবি), ইউটিউব ভিডিও, নাকি নোটিশ। ভিডিওর জন্য শুধু ইউটিউব লিংক দিন (ফাইল আপলোড নয়)।</p>
+      <div class="grid2">
+        <div><label>ব্যানারের ধরন</label><select id="bannerType" onchange="toggleBannerFields()"><option value="photo">ছবি (দলগত ছবি)</option><option value="video">ভিডিও (ইউটিউব)</option><option value="notice">নোটিশ</option></select></div>
+        <div id="bannerVideoWrap"><label>ইউটিউব লিংক</label><input id="bannerVideoUrl" placeholder="https://www.youtube.com/watch?v=..."></div>
+        <div id="bannerNoticeWrap"><label>নোটিশের শিরোনাম</label><input id="bannerNoticeTitle" placeholder="যেমন: জরুরি নোটিশ"></div>
+        <div id="bannerNoticeTextWrap"><label>নোটিশের লেখা</label><input id="bannerNoticeText" placeholder="নোটিশের বিস্তারিত লিখুন"></div>
+      </div>
+      <div class="flex" style="margin-top:10px"><button class="btn" onclick="saveBanner()">সেভ করুন</button></div>
+      <div id="bannerMsg"></div>
     </div>
     <div class="card">
       <h3>হিসাব ব্যাকআপ</h3>

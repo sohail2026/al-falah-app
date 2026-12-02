@@ -20,10 +20,10 @@ async function api(path, opts = {}) {
 }
 function fillMonthYear() {
   const now = new Date();
-  for (const id of ['duesMonth', 'ledMonth']) {
+  for (const id of ['duesMonth', 'ledMonth', 'payFormMonth', 'adminFormMonth']) {
     const s = $(id); s.innerHTML = MONTHS.map((m, i) => `<option value="${i + 1}" ${i + 1 === now.getMonth() + 1 ? 'selected' : ''}>${m}</option>`).join('');
   }
-  for (const id of ['duesYear', 'ledYear']) {
+  for (const id of ['duesYear', 'ledYear', 'payFormYear', 'adminFormYear']) {
     const s = $(id); let h = '';
     for (let y = 2026; y <= now.getFullYear() + 1; y++) h += `<option ${y === now.getFullYear() ? 'selected' : ''}>${y}</option>`;
     s.innerHTML = h;
@@ -132,6 +132,57 @@ function toggleTrx() {
   const cash2 = $('adminPayMethod') && $('adminPayMethod').value === 'হাতে ক্যাশ';
   const w2 = $('adminPayTrxWrap'); if (w2) w2.style.display = cash2 ? 'none' : '';
 }
+// v1.8: তারিখ বদলালে ফর্মের "কোন মাসের চাঁদা" সেই তারিখের মাসে মিলে যায় (যেমন অক্টোবরের তারিখ দিলে
+// অক্টোবরের চাঁদা হয়)। সাধারণ সদস্য শুধু চলতি মাস দিতে পারেন — তাদের জন্য তারিখ বদলালেও মাস বদলায় না।
+function syncFormMonth(dateId, monthId, yearId) {
+  if (!(me && (me.role === 'super_admin' || me.is_moderator))) return;
+  const v = $(dateId) && $(dateId).value;
+  if (!v) return;
+  const d = new Date(v + 'T00:00:00');
+  if (isNaN(d)) return;
+  $(monthId).value = String(d.getMonth() + 1);
+  $(yearId).value = String(d.getFullYear());
+}
+// ---------- হোম ব্যানার (v1.8) — লগইন ছাড়াও সবাই দেখতে পারেন ----------
+async function loadBanner() {
+  try {
+    const b = await fetch('/api/home-banner').then((r) => r.json());
+    const el = $('homeBanner');
+    if (!el) return;
+    if (b.type === 'video' && b.video_id) {
+      el.innerHTML = `<div class="banner-video"><iframe src="https://www.youtube.com/embed/${esc(b.video_id)}" title="ভিডিও" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>`;
+    } else if (b.type === 'notice' && (b.notice_title || b.notice_text)) {
+      el.innerHTML = `<div class="card banner-notice"><h3>${esc(b.notice_title || 'নোটিশ')}</h3><p>${esc(b.notice_text || '')}</p></div>`;
+    } else {
+      el.innerHTML = '<img class="banner" src="/group-photo.jpg" alt="সদস্যদের দলগত ছবি">';
+    }
+  } catch (e) { /* ব্যানার না পেলে দলগত ছবিই থাকবে */ }
+}
+function toggleBannerFields() {
+  const t = $('bannerType') && $('bannerType').value;
+  const v = $('bannerVideoWrap'); if (v) v.style.display = t === 'video' ? '' : 'none';
+  const n1 = $('bannerNoticeWrap'); if (n1) n1.style.display = t === 'notice' ? '' : 'none';
+  const n2 = $('bannerNoticeTextWrap'); if (n2) n2.style.display = t === 'notice' ? '' : 'none';
+}
+async function loadBannerAdmin() {
+  try {
+    const b = await api('/api/home-banner');
+    $('bannerType').value = b.type || 'photo';
+    $('bannerVideoUrl').value = b.video_url || '';
+    $('bannerNoticeTitle').value = b.notice_title || '';
+    $('bannerNoticeText').value = b.notice_text || '';
+    toggleBannerFields();
+  } catch (e) { /* */ }
+}
+async function saveBanner() {
+  try {
+    await api('/api/admin/home-banner', { method: 'PUT', body: JSON.stringify({ type: $('bannerType').value, video_url: $('bannerVideoUrl').value.trim(), notice_title: $('bannerNoticeTitle').value.trim(), notice_text: $('bannerNoticeText').value.trim() }) });
+    $('bannerMsg').innerHTML = '<div class="okmsg">ব্যানার সেভ হয়েছে।</div>';
+    toggleBannerFields();
+    loadBanner();
+  } catch (e) { $('bannerMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+
 // গত মাসের হিসাব — লগইন ছাড়াই সবাই দেখতে পারে (v1.2)
 async function loadLastMonth() {
   try {
@@ -211,6 +262,9 @@ async function loadDues() {
     // v1.7: মডারেটরও নিজের চাঁদা জমা দিতে পারেন — জমা দেওয়ার কার্ড সবার জন্য খোলা (অন্যের নামে জমা শুধু এডমিনের ফর্মে)
     // সাধারণ সদস্য: শুধু চলতি মাস — মাস বাছাইয়ের ঘর দেখানো হয় না
     $('duesMonthRow').classList.toggle('hidden', !j.can_view_all);
+    // v1.8: জমা দেওয়ার ফর্মের "কোন মাসের চাঁদা" বাছাইও শুধু যারা সব মাস দেখতে পারেন (এডমিন/মডারেটর) তাদের জন্য
+    $('payFormMonthRow').classList.toggle('hidden', !j.can_view_all);
+    $('adminFormMonthRow').classList.toggle('hidden', !j.can_view_all);
     $('duesMonthNote').textContent = j.can_view_all ? '' : 'চলতি মাসের চাঁদার হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ')';
     $('duesList').innerHTML = '<table><tr><th>সদস্য</th><th>মাসিক অংক</th><th>এই মাসে দিয়েছেন</th><th>সব মিলিয়ে মোট</th><th>অবস্থা</th><th></th></tr>' +
       j.payers.map((p) => `<tr><td><div class="flex">${p.photo ? `<img class="avatar sm" src="${esc(p.photo)}">` : ''}<span><b>${esc(p.name)}</b>${p.post ? `<br><span class="muted">${esc(p.post)}</span>` : ''}</span></div></td><td>${p.monthly_amount == null ? '<span class="muted">অংক বসানো হয়নি</span>' : tk(p.monthly_amount)}</td><td><b>${tk(p.month_total)}</b></td><td>${tk(p.total_given)}</td><td>${badge(p.status)}</td><td>${(isAdmin || isMod) ? p.payments.map((x) => `<div style="font-size:12px">${esc(x.method)} ${tk(x.amount)} ${x.trxid ? '(' + esc(x.trxid) + ')' : ''} ${isAdmin && x.status === 'যাচাই বাকি' ? `<button class="btn sm" onclick="confirmPay(${x.id})">পরিশোধ করুন</button>` : ''} ${isAdmin ? `<button class="btn sm danger" onclick="deletePay(${x.id})">মুছুন</button>` : ''}</div>`).join('') : ''}</td></tr>`).join('') + '</table>' +
@@ -229,16 +283,29 @@ async function loadDues() {
   } catch (e) { $('duesList').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 async function submitPay() {
+  const method = $('payMethod').value, trxid = $('payTrx').value.trim();
+  // v1.8: বিকাশ/নগদ/রকেটে TrxID ছাড়া জমা হয় না (ক্যাশে লাগে না)
+  if (method !== 'হাতে ক্যাশ' && !trxid) return $('payMsg').innerHTML = '<div class="err">TrxID দিন</div>';
+  // v1.8: চাঁদার মাস ফর্মের "কোন মাসের চাঁদা" বাছাই থেকে আসে — উপরের দেখার মাস থেকে নয়
+  const m = Number($('payFormMonth').value), y = Number($('payFormYear').value);
   try {
-    const j = await api('/api/dues/pay', { method: 'POST', body: JSON.stringify({ month: $('duesMonth').value, year: $('duesYear').value, amount: Number($('payAmount').value), method: $('payMethod').value, trxid: $('payTrx').value.trim(), entry_date: $('payDate').value }) });
+    const j = await api('/api/dues/pay', { method: 'POST', body: JSON.stringify({ month: m, year: y, amount: Number($('payAmount').value), method, trxid, entry_date: $('payDate').value }) });
     $('payMsg').innerHTML = '<div class="okmsg">' + esc(j.message) + '</div>';
+    // v1.8: জমা দেওয়ার পর ওই মাসের তালিকাটাই দেখাই, যাতে নতুন জমা চোখে পড়ে
+    $('duesMonth').value = m; $('duesYear').value = y;
     loadDues(); loadDashboard();
   } catch (e) { $('payMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 async function adminRecordPay() {
+  const method = $('adminPayMethod').value, trxid = $('adminPayTrx').value.trim();
+  // v1.8: বিকাশ/নগদ/রকেটে TrxID ছাড়া জমা হয় না (ক্যাশে লাগে না)
+  if (method !== 'হাতে ক্যাশ' && !trxid) return $('adminPayMsg').innerHTML = '<div class="err">TrxID দিন</div>';
+  const m = Number($('adminFormMonth').value), y = Number($('adminFormYear').value);
   try {
-    const j = await api('/api/dues/pay', { method: 'POST', body: JSON.stringify({ user_id: Number($('adminPayUser').value), month: $('duesMonth').value, year: $('duesYear').value, amount: Number($('adminPayAmount').value), method: $('adminPayMethod').value, trxid: $('adminPayTrx').value.trim(), entry_date: $('adminPayDate').value }) });
+    const j = await api('/api/dues/pay', { method: 'POST', body: JSON.stringify({ user_id: Number($('adminPayUser').value), month: m, year: y, amount: Number($('adminPayAmount').value), method, trxid, entry_date: $('adminPayDate').value }) });
     $('adminPayMsg').innerHTML = '<div class="okmsg">' + esc(j.message) + '</div>';
+    // v1.8: জমা দেওয়ার পর ওই মাসের তালিকাটাই দেখাই, যাতে নতুন জমা চোখে পড়ে
+    $('duesMonth').value = m; $('duesYear').value = y;
     loadDues(); loadDashboard();
   } catch (e) { $('adminPayMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
@@ -385,6 +452,7 @@ async function loadAdmin() {
     const s = await api('/api/settings');
     $('setPayNum').value = s.settings.payment_number || '';
     $('setPayNote').value = s.settings.payment_note || '';
+    loadBannerAdmin();
   } catch (e) { $('payerAdminList').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 // সদস্যের প্রোফাইল এডিট (v1.7, শুধু এডমিন) — নাম, ফোন, ক্যাটাগরি, পদ, role,
@@ -502,5 +570,6 @@ async function downloadBackup(format) {
 }
 
 fillMonthYear();
+loadBanner();
 loadLastMonth();
 loadMe();
