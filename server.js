@@ -809,6 +809,51 @@ app.put('/api/admin/settings', needDb, auth, adminOnly, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------------- হোম ব্যানার (v1.8) ----------------
+// হোম পেজের উপরের ব্যানার: ছবি (দলগত ছবি — ডিফল্ট) / ইউটিউব ভিডিও / নোটিশ।
+// শুধু Super Admin বদলাতে পারেন; সবাই (লগইন ছাড়াও) দেখতে পারেন।
+// ভিডিও শুধু ইউটিউব লিংক — ফাইল আপলোড নয় (Render free ডিস্ক ephemeral, আপলোড করা ভিডিও রিস্টার্টে মুছে যাবে)।
+function youtubeId(url) {
+  if (!url) return null;
+  const m = String(url).trim().match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+async function getBanner() {
+  const r = await q(`SELECT key, value FROM settings WHERE key IN ('home_banner_type','home_banner_video_url','home_notice_title','home_notice_text')`);
+  const s = {};
+  r.rows.forEach((x) => { s[x.key] = x.value; });
+  const type = ['photo', 'video', 'notice'].includes(s.home_banner_type) ? s.home_banner_type : 'photo';
+  const video_url = s.home_banner_video_url || '';
+  return { type, video_url, video_id: type === 'video' ? youtubeId(video_url) : null, notice_title: s.home_notice_title || '', notice_text: s.home_notice_text || '' };
+}
+app.get('/api/home-banner', needDb, async (req, res) => {
+  res.json(await getBanner());
+});
+app.put('/api/admin/home-banner', needDb, auth, adminOnly, async (req, res) => {
+  try {
+    let { type, video_url, notice_title, notice_text } = req.body;
+    if (!['photo', 'video', 'notice'].includes(type)) return res.status(400).json({ error: 'ব্যানারের ধরন ঠিক করুন (ছবি / ভিডিও / নোটিশ)' });
+    if (type === 'video' && !youtubeId(video_url)) return res.status(400).json({ error: 'সঠিক ইউটিউব লিংক দিন' });
+    // নোটিশ খালি থাকলে (শিরোনাম+লেখা দুটোই ফাঁকা) সেটা মোছা ধরা হয় — ছবিতে ফিরে যায়
+    if (type === 'notice' && !String(notice_title || '').trim() && !String(notice_text || '').trim()) type = 'photo';
+    const pairs = {
+      home_banner_type: type,
+      home_banner_video_url: type === 'video' ? String(video_url).trim() : '',
+      home_notice_title: type === 'notice' ? String(notice_title || '').trim() : '',
+      home_notice_text: type === 'notice' ? String(notice_text || '').trim() : '',
+    };
+    for (const [k, v] of Object.entries(pairs)) {
+      await q(`INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [k, v])
+        .catch(async () => {
+          const ex = await q(`SELECT key FROM settings WHERE key=$1`, [k]);
+          if (ex.rows.length) await q(`UPDATE settings SET value=$2 WHERE key=$1`, [k, v]);
+          else await q(`INSERT INTO settings (key, value) VALUES ($1,$2)`, [k, v]);
+        });
+    }
+    res.json({ ok: true, banner: await getBanner() });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ---------------- Dashboard ----------------
 // গত মাসের হিসাব — লগইন ছাড়াই সবাই দেখতে পারে (হোম পেজের "গত মাসের হিসাব" কার্ড)
 app.get('/api/last-month', needDb, async (req, res) => {
@@ -1013,6 +1058,8 @@ app.post('/api/dues/pay', needDb, auth, async (req, res) => {
     if (!(Number(amount) > 0)) return res.status(400).json({ error: 'সঠিক টাকার অংক দিন' });
     // v1.2: হাতে ক্যাশ যোগ হয়েছে — ক্যাশে TrxID লাগে না
     if (!['বিকাশ', 'নগদ', 'রকেট', 'হাতে ক্যাশ'].includes(method)) return res.status(400).json({ error: 'বিকাশ / নগদ / রকেট / হাতে ক্যাশ সিলেক্ট করুন' });
+    // v1.8: বিকাশ/নগদ/রকেটে TrxID ছাড়া জমা নেওয়া হয় না — TrxID না থাকলে এডমিন মিলাতে পারেন না (শামীমের যাচাই বাকি ৳২০০ জমায় TrxID ছিলো না, ২০২৬-১২-০২)
+    if (['বিকাশ', 'নগদ', 'রকেট'].includes(method) && !String(trxid || '').trim()) return res.status(400).json({ error: 'TrxID দিন' });
     if (!validEntryDate(entry_date)) return res.status(400).json({ error: 'তারিখ ০৩.০৬.২০২৬ বা তার পরের হতে হবে' });
     let target = req.user;
     let status = 'যাচাই বাকি';
@@ -1038,6 +1085,8 @@ app.post('/api/dues/:id/confirm', needDb, auth, adminOnly, async (req, res) => {
 app.put('/api/dues/:id', needDb, auth, adminOnly, async (req, res) => {
   try {
     const { amount, method, trxid, status, entry_date } = req.body;
+    // v1.8: বিকাশ/নগদ/রকেটে TrxID ছাড়া জমা নেওয়া হয় না (ক্যাশে লাগে না)
+    if (['বিকাশ', 'নগদ', 'রকেট'].includes(method) && !String(trxid || '').trim()) return res.status(400).json({ error: 'TrxID দিন' });
     if (!validEntryDate(entry_date)) return res.status(400).json({ error: 'তারিখ ০৩.০৬.২০২৬ বা তার পরের হতে হবে' });
     const upd = await q(`UPDATE dues SET amount=$1, method=$2, trxid=$3, status=$4, entry_date=$5 WHERE id=$6 RETURNING *`,
       [Number(amount), method, String(trxid || '').trim(), status, entry_date, req.params.id]);
