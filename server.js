@@ -11,6 +11,9 @@
 //       প্রোফাইলে আসল ভূমিকা, সংখ্যা ডাইনামিক (৮৫/১৪ হার্ডকোড নয়), খাত ধরন মতো দেখানো
 // v1.4: সদস্যরা ব্যয়ের ট্যাবে যেকোনো মাস দেখতে পারেন (আগে kind ছাড়া অনুরোধে সার্ভার চলতি
 //       মাসে আটকে দিতো বলে নভেম্বরের ব্যয় দেখা যেতো না); আয় আগের মতোই শুধু চলতি মাস।
+// v1.7: এডমিন সদস্য বাদ দিতে পারেন (টাকার হিসাব থেকে যায়), ডুপ্লিকেট নাম এক করা
+//       (মার্জ), যেকোনো সদস্যের প্রোফাইল এডিট; শামীম মার্জ — সিড "মোঃ শামীম মিয়া"
+//       + রেজিস্টার করা "মোঃ শামীম হাসান" এক করে নাম "মোঃ শামীম হাসান"
 // Roles: super_admin / committee / member; মডারেটর = আলাদা ফ্ল্যাগ (is_moderator),
 //        এডমিন যাকে খুশি মডারেটর বানাতে পারেন — কমিটি মানেই মডারেটর নয়।
 // প্রথম রেজিস্টার করা ব্যবহারকারী স্বয়ংক্রিয়ভাবে Super Admin হয়।
@@ -80,7 +83,7 @@ const SEED_MEMBERS = [
   ['মেহেদী হাসান নাঈম', 'কার্যনির্বাহী কমিটি', 'সিনিয়র সহ-সভাপতি', 'committee'],
   ['মোঃ আলম আকন্দ', 'কার্যনির্বাহী কমিটি', 'সহ-সভাপতি', 'committee'],
   ['শাফায়েত আলম', 'কার্যনির্বাহী কমিটি', 'সাধারণ সম্পাদক', 'committee'],
-  ['মোঃ শামীম মিয়া', 'কার্যনির্বাহী কমিটি', 'সাংগঠনিক সম্পাদক', 'committee'],
+  ['মোঃ শামীম হাসান', 'কার্যনির্বাহী কমিটি', 'সাংগঠনিক সম্পাদক', 'committee'],
   ['এমদাদুল মিয়া', 'কার্যনির্বাহী কমিটি', 'সহ-সাংগঠনিক সম্পাদক', 'committee'],
   ['আল-মাসুদ আকন্দ', 'কার্যনির্বাহী কমিটি', 'বৈদেশিক অর্থ সম্পাদক', 'committee'],
   ['হারুন মিয়া', 'কার্যনির্বাহী কমিটি', 'কোষাধ্যক্ষ', 'committee'],
@@ -169,7 +172,7 @@ const SEED_MEMBERS = [
 // প্রতি মাসে নিয়মিত চাঁদা দেয় — ১৪ জন (নাম দিয়ে মেলানো হয়)
 const MONTHLY_PAYERS = [
   'তাহসান আহমেদ সোহেল', 'শাফায়েত আলম', 'হারুন মিয়া', 'শরীফ আকন্দ',
-  'এমদাদুল মিয়া', 'মোঃ শামীম মিয়া', 'মোঃ খাইরুল আকন্দ', 'ফারুক মিয়া',
+  'এমদাদুল মিয়া', 'মোঃ শামীম হাসান', 'মোঃ খাইরুল আকন্দ', 'ফারুক মিয়া',
   'শরিফুল ইসলাম', 'জুয়েল মিয়া', 'জুনায়ীদ মিয়া', 'মাহবুব আলম কামরুল',
   'আল-মাসুদ আকন্দ', 'হাসান হায়দার',
 ];
@@ -270,7 +273,7 @@ const SCHEMA = [
 const DONOR_MAP = {
   'Safaeat Alam': 'শাফায়েত আলম',
   'Tahsan Ahmad Sohel': 'তাহসান আহমেদ সোহেল',
-  'HM Shamim Hasan': 'মোঃ শামীম মিয়া',
+  'HM Shamim Hasan': 'মোঃ শামীম হাসান', // v1.7: সদস্যের নাম "মোঃ শামীম মিয়া" থেকে "মোঃ শামীম হাসান" হয়েছে (মালিকের কথা মতো); নভেম্বরের ৳২০০ অনুদান এখনো তাঁর নামেই যোগ হয়
   'Amdadul Hok': 'এমদাদুল মিয়া',
   'Shofiqul Islam': 'শরিফুল ইসলাম', // v1.6: মালিক নিশ্চিত করেছেন Shofiqul Islam আর সদস্য শরিফুল ইসলাম একই ব্যক্তি (আগে ভুল করে 'শফিকুল ইসলাম' লেখা ছিল, এমন সদস্য নেই)
   'Khairul Islam': 'মোঃ খাইরুল আকন্দ',
@@ -365,6 +368,65 @@ async function migrateV16() {
   } catch (e) {
     // নাম না বদলালে অ্যাপ বন্ধ হবে না — পরের রিস্টার্টে আবার চেষ্টা হবে (idempotent)
     console.error('[migrateV16] নাম বদল হয়নি:', e.message);
+  }
+}
+
+// দুই সদস্য সারি এক করা (মার্জ) — ডুপ্লিকেট সারির সবকিছু রাখা সারিতে যায়,
+// তারপর ডুপ্লিকেট সারি মোছা হয়। ট্রানজাকশনের ভিতরে চালাতে হয় (tq দিয়ে)।
+// রাখা সারির ক্যাটাগরি/পদ/role/seq যেমন ছিল তেমনই থাকে; লগইন/ফোন/ইমেইল/PIN/ছবি
+// শুধু রাখা সারিতে খালি থাকলে ডুপ্লিকেটেরটা বসে; মডারেটর ও মাসিক চাঁদা দুটোর
+// যেকোনো একটায় থাকলেই থাকে; মাসিক অংক রাখা সারিরটা, না থাকলে ডুপ্লিকেটেরটা।
+async function mergeMemberRows(tq, keep, dup) {
+  // ১. ডুপ্লিকেটের সাথে জড়িত সব রেফারেন্স রাখা সারিতে ঘুরিয়ে দেওয়া
+  await tq(`UPDATE dues SET user_id=$1 WHERE user_id=$2`, [keep.id, dup.id]);
+  await tq(`UPDATE dues SET created_by=$1 WHERE created_by=$2`, [keep.id, dup.id]);
+  await tq(`UPDATE dues SET member_name=$1 WHERE member_name=$2`, [keep.name, dup.name]);
+  await tq(`UPDATE ledger SET created_by=$1 WHERE created_by=$2`, [keep.id, dup.id]);
+  await tq(`UPDATE ledger SET person_name=$1 WHERE person_name=$2`, [keep.name, dup.name]);
+  await tq(`UPDATE documents SET created_by=$1 WHERE created_by=$2`, [keep.id, dup.id]);
+  await tq(`UPDATE sessions SET user_id=$1 WHERE user_id=$2`, [keep.id, dup.id]);
+  // ২. ডুপ্লিকেট সারি মোছা — login_id UNIQUE বলে রাখা সারিতে লগইন বসানোর আগেই
+  //    মুছতে হবে, নাহলে একই লগইন দুই সারিতে থাকায় ডাটাবেজ আটকে দেবে।
+  await tq(`DELETE FROM users WHERE id=$1`, [dup.id]);
+  // ৩. রাখা সারিতে ডুপ্লিকেটের লগইন/ফোন/ইমেইল/PIN/ছবি ও ফ্ল্যাগগুলো মেলানো
+  const mod = !!(keep.is_moderator || dup.is_moderator);
+  const payer = !!(keep.monthly_payer || dup.monthly_payer);
+  const amt = keep.monthly_amount != null ? keep.monthly_amount : dup.monthly_amount;
+  await tq(`UPDATE users SET login_id=COALESCE(login_id,$1), phone=COALESCE(phone,$2), email=COALESCE(email,$3), pin_hash=COALESCE(pin_hash,$4), photo=COALESCE(photo,$5), is_moderator=$6, monthly_payer=$7, monthly_amount=$8 WHERE id=$9`,
+    [dup.login_id, dup.phone, dup.email, dup.pin_hash, dup.photo, mod, payer, amt, keep.id]);
+}
+
+// v1.7 শামীম মার্জ (একবারের, idempotent, ট্রানজাকশনে):
+// সিড "মোঃ শামীম মিয়া" (সাংগঠনিক সম্পাদক, মডারেটর, মাসিক চাঁদা ৳২০০, ফোন নেই)
+// আর রেজিস্টার করা "মোঃ শামীম হাসান" (সাধারণ সদস্য, ফোন 01920156473) — একই
+// ব্যক্তি, দুই সারি। সিড সারিটাই থাকে, নাম হয় "মোঃ শামীম হাসান", ফোন ও লগইন
+// ডুপ্লিকেট সারি থেকে আসে। কোনো সারি না থাকলে বা ইতিমধ্যে মার্জ হয়ে গেলে কিছুই হয় না।
+const SHAMIM_KEEP_NAME = 'মোঃ শামীম মিয়া';
+const SHAMIM_FINAL_NAME = 'মোঃ শামীম হাসান';
+async function migrateV17() {
+  try {
+    const keep = await q(`SELECT * FROM users WHERE name=$1`, [SHAMIM_KEEP_NAME]);
+    const dup = await q(`SELECT * FROM users WHERE name=$1`, [SHAMIM_FINAL_NAME]);
+    if (keep.rows.length && dup.rows.length) {
+      const k = keep.rows[0], d = dup.rows[0];
+      if (k.id === d.id) return;
+      await withTransaction(async (tq) => {
+        // সিড সারির নাম আগে ঠিক করা হয়, যাতে চাঁদা/লেজারের নাম একবারেই নতুন নামে যায়
+        await tq(`UPDATE users SET name=$1 WHERE id=$2`, [SHAMIM_FINAL_NAME, k.id]);
+        await mergeMemberRows(tq, { ...k, name: SHAMIM_FINAL_NAME }, d);
+      });
+      console.log(`[migrateV17] মার্জ হয়েছে: ${SHAMIM_FINAL_NAME} (id ${d.id}) → সিড সদস্য (id ${k.id}), নাম এখন ${SHAMIM_FINAL_NAME}`);
+    } else if (keep.rows.length && !dup.rows.length) {
+      // ডুপ্লিকেট সারি আগেই নেই — শুধু সিড সারির নাম ঠিক করা (মালিকের কথা মতো নাম "মোঃ শামীম হাসান")
+      await q(`UPDATE users SET name=$1 WHERE id=$2`, [SHAMIM_FINAL_NAME, keep.rows[0].id]);
+      console.log(`[migrateV17] নাম ঠিক হয়েছে: ${SHAMIM_KEEP_NAME} → ${SHAMIM_FINAL_NAME}`);
+    } else if (!keep.rows.length && dup.rows.length) {
+      // সিড সারি নেই, ডুপ্লিকেট সারিই একমাত্র শামীম — নাম ইতিমধ্যে ঠিক আছে, কিছুই করার নেই
+      console.log('[migrateV17] সিড সারি নেই — ডুপ্লিকেট সারিই একমাত্র শামীম, কিছু করা হয়নি');
+    }
+  } catch (e) {
+    // মার্জ না হলে অ্যাপ বন্ধ হবে না — পরের রিস্টার্টে আবার চেষ্টা হবে (idempotent)
+    console.error('[migrateV17] মার্জ হয়নি:', e.message);
   }
 }
 
@@ -519,6 +581,7 @@ async function initDb() {
     await migrateV12();
     await migrateV13();
     await migrateV16();
+    await migrateV17();
     await seed();
     dbReady = true;
     console.log('[db] ready');
@@ -1007,6 +1070,88 @@ app.put('/api/admin/payers/:id', needDb, auth, adminOnly, async (req, res) => {
   res.json({ ok: true, user: publicMember(upd.rows[0], true) });
 });
 
+// ---------------- সদস্য পরিচালনা (v1.7, শুধু Super Admin) ----------------
+// যেকোনো সদস্যের প্রোফাইল এডিট — নাম, ফোন, ক্যাটাগরি, পদ, role, মাসিক চাঁদা/অংক, ছবি।
+// নাম বদলালে তার চাঁদা ও লেজারের নামও একই সাথে বদলে যায়, যাতে মোট ঠিক থাকে।
+// role super_admin এখানে বদলানো যায় না — Super Admin শুধু একজনই (প্রথম রেজিস্টার করা)।
+app.put('/api/admin/members/:id', needDb, auth, adminOnly, async (req, res) => {
+  try {
+    const { name, phone, category, post, role, monthly_payer, monthly_amount, photo } = req.body;
+    const target = await q(`SELECT * FROM users WHERE id=$1`, [req.params.id]);
+    if (!target.rows.length) return res.status(404).json({ error: 'পাওয়া যায়নি' });
+    const t = target.rows[0];
+    const cleanName = String(name ?? t.name).trim();
+    if (cleanName.length < 3) return res.status(400).json({ error: 'সঠিক নাম দিন' });
+    const dup = await q(`SELECT id FROM users WHERE name=$1 AND id<>$2`, [cleanName, t.id]);
+    if (dup.rows.length) return res.status(400).json({ error: 'এই নামে আরেকজন সদস্য আগেই আছেন। নাম এক করতে "নাম এক করা" ব্যবহার করুন।' });
+    const cats = ['কার্যনির্বাহী কমিটি', 'সাধারণ সদস্য', 'উপদেষ্টা', 'অভিভাবক'];
+    const cleanCat = cats.includes(category) ? category : t.category;
+    if (role === 'super_admin') return res.status(400).json({ error: 'Super Admin এখানে বদলানো যাবে না' });
+    const cleanRole = role === 'committee' ? 'committee' : 'member';
+    const cleanPhone = phone === '' || phone == null ? null : String(phone).trim();
+    if (cleanPhone && !isPhone(cleanPhone) && !isEmail(cleanPhone)) return res.status(400).json({ error: 'সঠিক ফোন নম্বর দিন' });
+    if (photo && String(photo).length > 400000) return res.status(400).json({ error: 'ছবি অনেক বড়। ছোট ছবি দিন।' });
+    const payer = monthly_payer === true || monthly_payer === 'true';
+    const amt = payer ? (monthly_amount === null || monthly_amount === '' || monthly_amount === undefined ? null : Number(monthly_amount)) : null;
+    let updated;
+    await withTransaction(async (tq) => {
+      const upd = await tq(`UPDATE users SET name=$1, phone=$2, category=$3, post=$4, role=$5, monthly_payer=$6, monthly_amount=$7, photo=$8 WHERE id=$9 RETURNING *`,
+        [cleanName, cleanPhone, cleanCat, String(post ?? t.post).trim(), cleanRole, payer, amt, photo !== undefined ? photo : t.photo, t.id]);
+      updated = upd.rows[0];
+      if (cleanName !== t.name) {
+        await tq(`UPDATE dues SET member_name=$1 WHERE member_name=$2`, [cleanName, t.name]);
+        await tq(`UPDATE ledger SET person_name=$1 WHERE person_name=$2`, [cleanName, t.name]);
+      }
+    });
+    res.json({ ok: true, user: publicMember(updated, true) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// সদস্য বাদ দেওয়া — টাকার হিসাব মুছে যায় না: চাঁদার সারিতে user_id খালি করে
+// নাম রেখে দেওয়া হয় (এডমিনের তালিকায় ও ব্যাকআপে দেখাবে), লেজারের এন্ট্রিতে
+// নাম যেমন আছে তেমনই থাকে (অন্যান্য দাতা হিসেবে দেখাবে), তাই মোট আয়-ব্যয় একই থাকে।
+// লগইন থাকলে সেশন মুছে যায় — ভূতের অ্যাকাউন্ট থাকে না। Super Admin-কে বা নিজেকে
+// বাদ দেওয়া যায় না (এডমিন ছাড়া অ্যাপ আটকে যেতো)।
+app.delete('/api/admin/members/:id', needDb, auth, adminOnly, async (req, res) => {
+  try {
+    const target = await q(`SELECT * FROM users WHERE id=$1`, [req.params.id]);
+    if (!target.rows.length) return res.status(404).json({ error: 'পাওয়া যায়নি' });
+    const t = target.rows[0];
+    if (t.role === 'super_admin') return res.status(403).json({ error: 'Super Admin-কে বাদ দেওয়া যাবে না' });
+    if (t.id === req.user.id) return res.status(403).json({ error: 'নিজেকে বাদ দেওয়া যাবে না' });
+    await withTransaction(async (tq) => {
+      await tq(`UPDATE dues SET user_id=NULL WHERE user_id=$1`, [t.id]);
+      await tq(`UPDATE dues SET created_by=NULL WHERE created_by=$1`, [t.id]);
+      await tq(`UPDATE ledger SET created_by=NULL WHERE created_by=$1`, [t.id]);
+      await tq(`UPDATE documents SET created_by=NULL WHERE created_by=$1`, [t.id]);
+      await tq(`DELETE FROM sessions WHERE user_id=$1`, [t.id]);
+      await tq(`DELETE FROM users WHERE id=$1`, [t.id]);
+    });
+    res.json({ ok: true, message: 'সদস্য বাদ দেওয়া হয়েছে। তার টাকার হিসাব থেকে গেছে।' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ডুপ্লিকেট নাম এক করা (মার্জ) — একই ব্যক্তির দুই সারি থাকলে এডমিন বাছাই করেন
+// কোন সারি থাকবে (keep) আর কোনটা মিশবে (duplicate)। ডুপ্লিকেটের চাঁদা, লেজার,
+// মডারেটর/মাসিক চাঁদার ফ্ল্যাগ ও লগইন — সব রাখা সারিতে চলে যায়, তারপর
+// ডুপ্লিকেট সারি মোছে। Super Admin-এর অ্যাকাউন্ট এক করা যায় না।
+app.post('/api/admin/members/merge', needDb, auth, adminOnly, async (req, res) => {
+  try {
+    const keepId = Number(req.body.keep_id), dupId = Number(req.body.duplicate_id);
+    if (!keepId || !dupId || keepId === dupId) return res.status(400).json({ error: 'দুইজন আলাদা সদস্য বাছাই করুন' });
+    const k = await q(`SELECT * FROM users WHERE id=$1`, [keepId]);
+    const d = await q(`SELECT * FROM users WHERE id=$1`, [dupId]);
+    if (!k.rows.length || !d.rows.length) return res.status(404).json({ error: 'সদস্য পাওয়া যায়নি' });
+    const keep = k.rows[0], dup = d.rows[0];
+    if (keep.role === 'super_admin' || dup.role === 'super_admin') {
+      return res.status(403).json({ error: 'Super Admin-এর অ্যাকাউন্ট এক করা যাবে না' });
+    }
+    await withTransaction(async (tq) => { await mergeMemberRows(tq, keep, dup); });
+    const after = await q(`SELECT * FROM users WHERE id=$1`, [keepId]);
+    res.json({ ok: true, message: `${dup.name} — ${keep.name}-এর সাথে এক করা হয়েছে।`, user: publicMember(after.rows[0], true) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ---------------- Backup / Export (v1.1, শুধু এডমিন) ----------------
 app.get('/api/admin/export', needDb, auth, adminOnly, async (req, res) => {
   const members = await q(`SELECT id, name, phone, email, category, post, role, monthly_payer, monthly_amount FROM users ORDER BY COALESCE(seq, 999999), id`);
@@ -1081,4 +1226,4 @@ if (require.main === module) {
   });
 }
 // পরীক্ষার জন্য (test-v13.js সরাসরি require করে): সার্ভার চালু না করে DB ও মাইগ্রেশন ব্যবহার করা যায়
-module.exports = { app, initDb, migrateV13, migrateV16, isDbReady: () => dbReady, query: (text, params) => pool.query(text, params) };
+module.exports = { app, initDb, migrateV13, migrateV16, migrateV17, isDbReady: () => dbReady, query: (text, params) => pool.query(text, params) };
