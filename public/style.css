@@ -26,6 +26,7 @@ nav.tabs button.on{background:#0B5D2E;color:#fff}
 .banner-notice{background:#fff8e1;border:1px solid #e8c15a;margin-bottom:16px}
 .banner-notice h3{margin:0 0 6px;color:#7a5b00}
 .banner-notice p{margin:0;white-space:pre-wrap}
+.doc .banner-video{margin-bottom:0;border-radius:0;box-shadow:none}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
 .stat{background:#fff;border-radius:12px;padding:14px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.08);border-top:4px solid #0B5D2E}
 .stat.gold{border-top-color:#D4AF37}

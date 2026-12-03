@@ -183,6 +183,61 @@ async function saveBanner() {
   } catch (e) { $('bannerMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 
+// ---------- হোম গ্যালারি (v1.9) — লগইন ছাড়াও সবাই দেখতে পারেন ----------
+// ছবি ডাটাবেজে থাকে; ভিডিও শুধু ইউটিউব লিংক (Render free ডিস্ক ephemeral —
+// আপলোড করা ভিডিও ফাইল রিস্টার্টে মুছে যাবে, তাই ফাইল আপলোড নেই)।
+async function loadGallery() {
+  const el = $('galleryGrid');
+  if (!el) return;
+  try {
+    const j = await fetch('/api/gallery').then((r) => r.json());
+    const items = j.items || [];
+    if (!items.length) { el.innerHTML = '<p class="muted">এখনো কোনো ছবি/ভিডিও নেই।</p>'; return; }
+    el.innerHTML = items.map((it) => {
+      const cap = it.title ? `<div class="b">${esc(it.title)}</div>` : '';
+      if (it.type === 'video' && it.video_id) {
+        return `<div class="doc"><div class="banner-video" style="margin-bottom:0"><iframe src="https://www.youtube.com/embed/${esc(it.video_id)}" title="${esc(it.title || 'ভিডিও')}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>${cap}</div>`;
+      }
+      return `<div class="doc"><img src="${esc(it.photo_data || '')}" alt="${esc(it.title || 'ছবি')}">${cap}</div>`;
+    }).join('');
+  } catch (e) { el.innerHTML = '<p class="muted">গ্যালারি লোড হয়নি।</p>'; }
+}
+async function loadGalleryAdmin() {
+  const el = $('galleryAdminList');
+  if (!el) return;
+  try {
+    const j = await api('/api/gallery');
+    const items = j.items || [];
+    el.innerHTML = items.length ? items.map((it) => `<div class="flex" style="margin:6px 0"><span style="flex:1">${it.type === 'video' ? 'ভিডিও' : 'ছবি'} — ${esc(it.title || '(শিরোনাম নেই)')}</span><button class="btn sm danger" onclick="deleteGalleryItem(${it.id})">মুছুন</button></div>`).join('') : '<p class="muted">গ্যালারি খালি।</p>';
+  } catch (e) { el.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+async function addGalleryPhoto() {
+  const f = $('galPhotoFile').files[0];
+  if (!f) return $('galPhotoMsg').innerHTML = '<div class="err">ছবি বাছাই করুন</div>';
+  if (f.size > 1024 * 1024) return $('galPhotoMsg').innerHTML = '<div class="err">ছবি অনেক বড়। ১ MB-এর ছোট ছবি দিন।</div>';
+  try {
+    const data = await fileToDataURL(f);
+    if (data.length > 1400000) throw new Error('ছবি অনেক বড়। ১ MB-এর ছোট ছবি দিন।');
+    await api('/api/admin/gallery', { method: 'POST', body: JSON.stringify({ type: 'photo', title: $('galPhotoTitle').value.trim(), photo_data: data }) });
+    $('galPhotoMsg').innerHTML = '<div class="okmsg">ছবি যোগ হয়েছে।</div>';
+    $('galPhotoFile').value = ''; $('galPhotoTitle').value = '';
+    loadGallery(); loadGalleryAdmin();
+  } catch (e) { $('galPhotoMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+async function addGalleryVideo() {
+  try {
+    await api('/api/admin/gallery', { method: 'POST', body: JSON.stringify({ type: 'video', title: $('galVideoTitle').value.trim(), video_url: $('galVideoUrl').value.trim() }) });
+    $('galVideoMsg').innerHTML = '<div class="okmsg">ভিডিও যোগ হয়েছে।</div>';
+    $('galVideoUrl').value = ''; $('galVideoTitle').value = '';
+    loadGallery(); loadGalleryAdmin();
+  } catch (e) { $('galVideoMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+async function deleteGalleryItem(id) {
+  if (!confirm('এই ছবি/ভিডিও গ্যালারি থেকে মুছে ফেলবেন?')) return;
+  try { await api('/api/admin/gallery/' + id, { method: 'DELETE' }); loadGallery(); loadGalleryAdmin(); }
+  catch (e) { alert(e.message); }
+}
+
 // গত মাসের হিসাব — লগইন ছাড়াই সবাই দেখতে পারে (v1.2)
 async function loadLastMonth() {
   try {
@@ -453,6 +508,7 @@ async function loadAdmin() {
     $('setPayNum').value = s.settings.payment_number || '';
     $('setPayNote').value = s.settings.payment_note || '';
     loadBannerAdmin();
+    loadGalleryAdmin();
   } catch (e) { $('payerAdminList').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 // সদস্যের প্রোফাইল এডিট (v1.7, শুধু এডমিন) — নাম, ফোন, ক্যাটাগরি, পদ, role,
@@ -571,5 +627,6 @@ async function downloadBackup(format) {
 
 fillMonthYear();
 loadBanner();
+loadGallery();
 loadLastMonth();
 loadMe();

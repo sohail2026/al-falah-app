@@ -70,6 +70,7 @@
       <div class="stat" id="stMonthCard"><div class="n" id="stMonth">—</div><div class="l">এই মাসের আয় — ব্যয়</div></div>
       <div class="stat"><div class="n" id="stDues">—</div><div class="l">এই মাসে চাঁদা (পরিশোধ / মোট)</div></div>
     </div>
+    <div class="card"><h3>গ্যালারি</h3><div id="galleryGrid" class="docgrid">লোড হচ্ছে…</div></div>
     <p id="monthScopeNote" class="muted"></p>
     <div class="card" id="lastMonthCard"><h3>গত মাসের হিসাব</h3><div id="lastMonthSummary">—</div></div>
     <div class="card"><h3>সাম্প্রতিক আয়</h3><div id="recentIncomeList">লগইন করলে দেখা যাবে।</div></div>
@@ -234,6 +235,23 @@
       </div>
       <div class="flex" style="margin-top:10px"><button class="btn" onclick="saveBanner()">সেভ করুন</button></div>
       <div id="bannerMsg"></div>
+    </div>
+    <div class="card">
+      <h3>গ্যালারি</h3>
+      <p class="muted">হোম পেজের গ্যালারিতে ছবি ও ৩০ সেকেন্ডের ভিডিও যোগ করুন। ছবি ডাটাবেজে থাকে; ভিডিওর জন্য শুধু ইউটিউব লিংক দিন (ফাইল আপলোড নয়)।</p>
+      <h4 style="margin-top:10px">ছবি যোগ করুন</h4>
+      <label>ছবি (১ MB-এর ছোট হতে হবে)</label><input id="galPhotoFile" type="file" accept="image/*">
+      <label>শিরোনাম (ঐচ্ছিক)</label><input id="galPhotoTitle" placeholder="যেমন: মসজিদের সামনে">
+      <div class="flex" style="margin-top:10px"><button class="btn" onclick="addGalleryPhoto()">ছবি যোগ করুন</button></div>
+      <div id="galPhotoMsg"></div>
+      <h4 style="margin-top:16px">ভিডিও যোগ করুন</h4>
+      <label>ইউটিউব লিংক</label><input id="galVideoUrl" placeholder="https://www.youtube.com/watch?v=...">
+      <p class="muted">৩০ সেকেন্ডের ভিডিওর YouTube লিংক দিন</p>
+      <label>শিরোনাম (ঐচ্ছিক)</label><input id="galVideoTitle" placeholder="যেমন: মাহফিলের ভিডিও">
+      <div class="flex" style="margin-top:10px"><button class="btn" onclick="addGalleryVideo()">ভিডিও যোগ করুন</button></div>
+      <div id="galVideoMsg"></div>
+      <h4 style="margin-top:16px">গ্যালারির তালিকা</h4>
+      <div id="galleryAdminList"></div>
     </div>
     <div class="card">
       <h3>হিসাব ব্যাকআপ</h3>
