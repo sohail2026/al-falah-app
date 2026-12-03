@@ -97,9 +97,9 @@
       </div>
       <p id="duesMonthNote" class="muted"></p>
       <p class="muted" id="duesPayerNote">মাসিক চাঁদা দেয় এমন সদস্যদের তালিকা। প্রত্যেকের মাসিক অংক আলাদা করে এডমিন বসান।</p>
-      <div class="flex" style="margin:8px 0">
+      <div class="flex hidden" id="duesDlRow" style="margin:8px 0">
         <button class="btn" onclick="downloadDues()">চাঁদার হিসাব ডাউনলোড</button>
-        <div><label>প্যাডের তারিখ</label><input id="duesDlDate" type="date"></div>
+        <div id="duesDlDateWrap"><label>প্যাডের তারিখ</label><input id="duesDlDate" type="date"></div>
       </div>
       <div id="duesList"></div>
     </div>
@@ -155,10 +155,10 @@
         <button class="btn ghost" id="ledAllBtn" style="align-self:flex-end" onclick="loadLedger(true)">সব মাস</button>
       </div>
       <p id="ledMonthNote" class="muted"></p>
-      <div class="flex" style="margin:8px 0">
+      <div class="flex hidden" id="ledDlRow" style="margin:8px 0">
         <button class="btn" onclick="downloadLedger('income')">আয়ের হিসাব ডাউনলোড</button>
         <button class="btn" onclick="downloadLedger('expense')">ব্যয়ের হিসাব ডাউনলোড</button>
-        <div><label>প্যাডের তারিখ</label><input id="ledDlDate" type="date"></div>
+        <div id="ledDlDateWrap"><label>প্যাডের তারিখ</label><input id="ledDlDate" type="date"></div>
       </div>
       <div class="flex" style="margin-top:8px">
         <button class="btn on" id="ledTabIncome" onclick="setLedTab('income')">আয়</button>

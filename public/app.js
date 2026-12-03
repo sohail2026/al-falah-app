@@ -281,9 +281,13 @@ async function loadDues() {
     // v1.8: জমা দেওয়ার ফর্মের "কোন মাসের চাঁদা" বাছাইও শুধু যারা সব মাস দেখতে পারেন (এডমিন/মডারেটর) তাদের জন্য
     $('payFormMonthRow').classList.toggle('hidden', !j.can_view_all);
     $('adminFormMonthRow').classList.toggle('hidden', !j.can_view_all);
+    // v1.14: প্যাড ডাউনলোড শুধু এডমিন+মডারেটর দেখতে পারেন; প্যাডের তারিখ
+    // বদলানোর ঘর শুধু এডমিনের — মডারেটরের ডাউনলোডে আজকের তারিখ+সময় অটো আসে
+    $('duesDlRow').classList.toggle('hidden', !(isAdmin || isMod));
+    $('duesDlDateWrap').classList.toggle('hidden', !isAdmin);
     $('duesMonthNote').textContent = j.can_view_all ? '' : 'চলতি মাসের চাঁদার হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ')';
     $('duesList').innerHTML = '<table><tr><th>সদস্য</th><th>মাসিক অংক</th><th>এই মাসে দিয়েছেন</th><th>সব মিলিয়ে মোট</th><th>অবস্থা</th><th></th></tr>' +
-      j.payers.map((p) => `<tr><td><div class="flex">${p.photo ? `<img class="avatar sm" src="${esc(p.photo)}">` : ''}<span><b>${esc(p.name)}</b>${p.post ? `<br><span class="muted">${esc(p.post)}</span>` : ''}</span></div></td><td>${p.monthly_amount == null ? '<span class="muted">অংক বসানো হয়নি</span>' : tk(p.monthly_amount)}</td><td><b>${tk(p.month_total)}</b></td><td>${tk(p.total_given)}</td><td>${badge(p.status)}</td><td>${(isAdmin || isMod) ? p.payments.map((x) => `<div style="font-size:12px">${esc(x.method)} ${tk(x.amount)} ${x.trxid ? '(' + esc(x.trxid) + ')' : ''} ${isAdmin && x.status === 'যাচাই বাকি' ? `<button class="btn sm" onclick="confirmPay(${x.id})">পরিশোধ করুন</button>` : ''} ${isAdmin ? `<button class="btn sm" onclick="openDuesEdit(${p.user_id})">ইডিট</button> <button class="btn sm danger" onclick="deletePay(${x.id})">মুছুন</button>` : ''}</div>`).join('') + (p.ledger_entries || []).map((r) => `<div style="font-size:12px">${esc(r.category)} ${tk(r.amount)} <span class="muted">(${esc(String(r.entry_date).slice(0, 10))})</span>${isAdmin ? ` <button class="btn sm" onclick="editDuesLedgerEntry(${r.id}, ${p.user_id})">ইডিট</button> <button class="btn sm danger" onclick="deleteDuesLedgerEntry(${r.id}, ${p.user_id})">মুছুন</button>` : ''}</div>`).join('') : ''}${isAdmin ? `<div style="margin-top:4px"><button class="btn sm" onclick="openDuesEdit(${p.user_id})">ইডিট</button></div><div style="margin-top:4px;font-size:12px">মাসিক অংক: <input type="number" min="0" id="dueAmt-${p.user_id}" value="${p.monthly_amount ?? ''}" style="width:80px;padding:4px"> <button class="btn sm" onclick="saveDuesAmount(${p.user_id})">অংক বদলান</button></div>` : ''}</td></tr>`).join('') + '</table>' +
+      j.payers.map((p) => `<tr><td><div class="flex">${p.photo ? `<img class="avatar sm" src="${esc(p.photo)}">` : ''}<span><b>${esc(p.name)}</b>${p.post ? `<br><span class="muted">${esc(p.post)}</span>` : ''}</span></div></td><td>${p.monthly_amount == null ? '<span class="muted">অংক বসানো হয়নি</span>' : tk(p.monthly_amount)}</td><td><b>${tk(p.month_total)}</b></td><td>${tk(p.total_given)}</td><td>${badge(p.status)}</td><td>${(isAdmin || isMod) ? p.payments.map((x) => `<div style="font-size:12px">${esc(x.method)} ${tk(x.amount)} ${x.trxid ? '(' + esc(x.trxid) + ')' : ''} ${isAdmin && x.status === 'যাচাই বাকি' ? `<button class="btn sm" onclick="confirmPay(${x.id})">পরিশোধ করুন</button>` : ''} ${isAdmin ? `<button class="btn sm" onclick="openDuesEdit(${p.user_id})">ইডিট</button> <button class="btn sm danger" onclick="deletePay(${x.id})">মুছুন</button>` : ''}</div>`).join('') + (p.ledger_entries || []).map((r) => `<div style="font-size:12px">${esc(r.category)} ${tk(r.amount)} <span class="muted">(${esc(String(r.entry_date).slice(0, 10))})</span>${isAdmin ? ` <button class="btn sm" onclick="editDuesLedgerEntry(${r.id}, ${p.user_id})">ইডিট</button> <button class="btn sm danger" onclick="deleteDuesLedgerEntry(${r.id}, ${p.user_id})">মুছুন</button>` : ''}</div>`).join('') : ''}}</td></tr>`).join('') + '</table>' +
       (j.donors && j.donors.length ? '<h4 style="margin:14px 0 6px">অন্যান্য দাতা (এই মাসে)</h4><table>' + j.donors.map((d) => `<tr><td><b>${esc(d.name)}</b></td><td>${tk(d.total)}</td></tr>`).join('') + '</table>' : '');
     // যাচাই বাকি জমা: এডমিন দেখেন + পরিশোধ করেন; মডারেটর শুধু দেখেন
     $('adminDuesCard').classList.toggle('hidden', !(isAdmin || isMod));
@@ -331,13 +335,6 @@ async function deletePay(id) { if (!confirm('এই জমা মুছে ফ�
 // ---------- চাঁদা ইডিট (v1.10) — চাঁদার জমা (dues) + লেজারের আয়, দুইটাই ----------
 // নভেম্বরে চাঁদা শুধু লেজারেই আছে (dues টেবিলে কোনো সারি নেই), তাই ইডিট প্যানেলে
 // দুই ধরনের এন্ট্রিই দেখায়।
-async function saveDuesAmount(userId) {
-  const v = $('dueAmt-' + userId).value;
-  try {
-    await api('/api/admin/payers/' + userId, { method: 'PUT', body: JSON.stringify({ monthly_payer: true, monthly_amount: v === '' ? null : Number(v) }) });
-    loadDues();
-  } catch (e) { alert(e.message); }
-}
 function yearOptions(sel) {
   let h = '';
   for (let yy = 2026; yy <= new Date().getFullYear() + 1; yy++) h += `<option ${yy === sel ? 'selected' : ''}>${yy}</option>`;
@@ -436,6 +433,11 @@ async function loadLedger(all = false) {
   const my = ++ledSeq;
   await loadCats();
   const isAdmin = me && me.role === 'super_admin';
+  const isMod = me && me.is_moderator;
+  // v1.14: প্যাড ডাউনলোড শুধু এডমিন+মডারেটর দেখতে পারেন; প্যাডের তারিখ
+  // বদলানোর ঘর শুধু এডমিনের — মডারেটরের ডাউনলোডে আজকের তারিখ+সময় অটো আসে
+  $('ledDlRow').classList.toggle('hidden', !(isAdmin || isMod));
+  $('ledDlDateWrap').classList.toggle('hidden', !isAdmin);
   $('ledgerFormCard').classList.toggle('hidden', !isAdmin);
   try {
     const url = all ? '/api/ledger?all=1' : `/api/ledger?month=${$('ledMonth').value}&year=${$('ledYear').value}`;
@@ -489,7 +491,7 @@ const BN_D = '০১২৩৪৫৬৭৮৯';
 const toBn = (s) => String(s).replace(/[0-9]/g, (d) => BN_D[+d]);
 const tkBn = (n) => '৳' + toBn(Number(n || 0).toLocaleString('en-US'));
 const dateBn = (iso) => { const [y, m, d] = String(iso || '').split('-'); return { d: toBn(d || ''), m: toBn(m || ''), y: toBn(y || '') }; };
-function padHTML({ title, dateISO, body }) {
+function padHTML({ title, dateISO, body, timeBn }) {
   const dt = dateBn(dateISO);
   return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><title>${esc(title)}</title><style>
   @page { size: A4; margin: 0; }
@@ -535,32 +537,38 @@ function padHTML({ title, dateISO, body }) {
   <table class="toprow"><tr><td>ঈমান, ঐক্য, শিক্ষা</td><td class="c">বিসমিল্লাহির রহমানির রহিম</td><td class="r">সেবা, উন্নয়ন</td></tr></table>
   <table class="head"><tr><td class="logo"><img class="logo" src="/logo.png" alt="লোগো"></td><td><div class="org-bn">আল-ফালাহ ইসলামী সমাজ উন্নয়ন পরিষদ</div><div class="org-en">Al-Falah Islamic Social Development Council</div><div class="addr">দিউপাড়া পূর্বপাড়া, পূর্বধলা, নেত্রকোণা।</div></td></tr></table>
   <hr class="rule">
-  <div class="daterow">তারিখ: <span class="dbox">${dt.d}</span><span class="dbox">${dt.m}</span><span class="dbox y">${dt.y}</span></div>
+  <div class="daterow">তারিখ: <span class="dbox">${dt.d}</span><span class="dbox">${dt.m}</span><span class="dbox y">${dt.y}</span>${timeBn ? ` &nbsp; সময়: <b>${esc(timeBn)}</b>` : ''}</div>
   <div class="title">${esc(title)}</div>
   ${body}
   <table class="sign"><tr><td><div class="line"></div>তাহসান আহমেদ সোহেল<br><span class="muted">সভাপতি</span></td><td><div class="line"></div>হারুন মিয়া<br><span class="muted">কোষাধ্যক্ষ</span></td></tr></table>
   </div><hr class="bottomrule"></div></body></html>`;
 }
-function openPad(title, dateISO, body) {
+function openPad(title, dateISO, body, timeBn) {
   const w = window.open('', '_blank');
   if (!w) return alert('পপ-আপ বন্ধ আছে — ব্রাউজার থেকে পপ-আপ চালু করুন।');
-  w.document.write(padHTML({ title, dateISO, body }));
+  w.document.write(padHTML({ title, dateISO, body, timeBn }));
   w.document.close();
 }
+// মডারেটরের ডাউনলোডে প্যাডের তারিখ বদলানো যায় না — ডাউনলোডের সময়ের
+// তারিখ ও সময় অটো লেখা থাকে (v1.14); এডমিনের ক্ষেত্রে তারিখ বদলানো যায়।
+const nowTimeBn = () => { const n = new Date(); return toBn(String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0')); };
+const isModOnly = () => me && me.is_moderator && me.role !== 'super_admin';
 async function downloadDues() {
   if (!lastDues) return alert('আগে চাঁদার তালিকা দেখুন।');
   const m = lastDues.month, y = lastDues.year;
-  const dateISO = $('duesDlDate').value || new Date().toISOString().slice(0, 10);
+  const modOnly = isModOnly();
+  const dateISO = modOnly ? new Date().toISOString().slice(0, 10) : ($('duesDlDate').value || new Date().toISOString().slice(0, 10));
   const rows = lastDues.payers.map((p) => `<tr><td>${esc(p.name)}</td><td class="amt">${p.monthly_amount == null ? '—' : tkBn(p.monthly_amount)}</td><td class="amt">${tkBn(p.month_total)}</td><td>${esc(p.status)}</td></tr>`).join('');
   const donors = (lastDues.donors || []).map((d) => `<tr><td>${esc(d.name)}</td><td class="amt">${tkBn(d.total)}</td></tr>`).join('');
   const total = lastDues.payers.reduce((s, p) => s + Number(p.month_total || 0), 0);
   const body = `<h3 class="sec">মাসিক চাঁদা</h3><table class="data"><tr><th>সদস্য</th><th class="amt">মাসিক অংক</th><th class="amt">এই মাসে দিয়েছেন</th><th>অবস্থা</th></tr>${rows}<tr class="total"><td colspan="2">মোট</td><td class="amt">${tkBn(total)}</td><td></td></tr></table>` +
     (donors ? `<h3 class="sec">অন্যান্য দাতা (এই মাসে)</h3><table class="data"><tr><th>নাম</th><th class="amt">টাকা</th></tr>${donors}</table>` : '');
-  openPad('মাসিক চাঁদার হিসাব — ' + MONTHS[m - 1] + ' ' + toBn(y), dateISO, body);
+  openPad('মাসিক চাঁদার হিসাব — ' + MONTHS[m - 1] + ' ' + toBn(y), dateISO, body, modOnly ? nowTimeBn() : null);
 }
 async function downloadLedger(kind) {
   const m = $('ledMonth').value, y = $('ledYear').value;
-  const dateISO = $('ledDlDate').value || new Date().toISOString().slice(0, 10);
+  const modOnly = isModOnly();
+  const dateISO = modOnly ? new Date().toISOString().slice(0, 10) : ($('ledDlDate').value || new Date().toISOString().slice(0, 10));
   try {
     const j = await api(`/api/ledger?month=${m}&year=${y}&kind=${kind}`);
     const rows = j.ledger.filter((r) => r.kind === kind);
@@ -569,7 +577,7 @@ async function downloadLedger(kind) {
     const body = `<h3 class="sec">${isInc ? 'আয়' : 'ব্যয়'}</h3><table class="data"><tr><th>তারিখ</th><th>খাত</th><th>নাম</th><th class="amt">টাকা</th></tr>` +
       (rows.length ? rows.map((r) => `<tr><td>${toBn(String(r.entry_date).slice(0, 10))}</td><td>${esc(r.category)}</td><td>${esc(r.person_name || '—')}</td><td class="amt">${tkBn(r.amount)}</td></tr>`).join('') : `<tr><td colspan="4" class="muted">এই মাসে কোনো ${isInc ? 'আয়' : 'ব্যয়'} নেই</td></tr>`) +
       `<tr class="total"><td colspan="3">মোট ${isInc ? 'আয়' : 'ব্যয়'}</td><td class="amt">${tkBn(total)}</td></tr></table>`;
-    openPad(`${isInc ? 'আয়ের হিসাব' : 'ব্যয়ের হিসাব'} — ${MONTHS[Number(m) - 1]} ${toBn(y)}`, dateISO, body);
+    openPad(`${isInc ? 'আয়ের হিসাব' : 'ব্যয়ের হিসাব'} — ${MONTHS[Number(m) - 1]} ${toBn(y)}`, dateISO, body, modOnly ? nowTimeBn() : null);
   } catch (e) { alert(e.message); }
 }
 async function deleteLedger(id) { if (!confirm('এই এন্ট্রি মুছে ফেলবেন?')) return; try { await api('/api/ledger/' + id, { method: 'DELETE' }); loadLedger(); loadDashboard(); } catch (e) { alert(e.message); } }
