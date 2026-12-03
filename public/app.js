@@ -72,7 +72,7 @@ function setSession(t, user) {
   $('whoBox').textContent = user.name + ' (' + roleLabel(user) + ')';
   if (user.role === 'super_admin') $('adminTab').classList.remove('hidden');
   applyGate(true);
-  loadDashboard(); go('home');
+  loadDashboard(); loadLastMonth(); go('home');
 }
 async function logout() {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) {}
@@ -93,7 +93,7 @@ async function loadMe() {
     $('whoBox').textContent = me.name + ' (' + roleLabel(me) + ')';
     if (me.role === 'super_admin') $('adminTab').classList.remove('hidden');
     applyGate(true);
-    loadDashboard();
+    loadDashboard(); loadLastMonth();
   } catch (e) { /* লগইন ছাড়া হোম দেখা যাবে */ }
 }
 
