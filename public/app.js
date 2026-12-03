@@ -195,97 +195,6 @@ async function saveBanner() {
   } catch (e) { $('bannerMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 
-// ---------- হোম গ্যালারি (v1.9 + v1.10) — লগইন ছাড়াও সবাই দেখতে পারেন ----------
-// ছবি ও ভিডিও একই গ্রিডে মেশানো থাকে। ছবি ডাটাবেজে থাকে; ভিডিও সরাসরি আপলোড
-// (১০ মিনিট পর্যন্ত) অথবা ইউটিউব লিংক। আপলোড করা ভিডিও মুছে গেলে
-// "ভিডিওটি আর নেই" দেখায়।
-async function loadGallery() {
-  const el = $('galleryGrid');
-  if (!el) return;
-  try {
-    const j = await fetch('/api/gallery').then((r) => r.json());
-    const items = j.items || [];
-    if (!items.length) { el.innerHTML = '<p class="muted">এখনো কোনো ছবি/ভিডিও নেই।</p>'; return; }
-    el.innerHTML = items.map((it) => {
-      const cap = it.title ? `<div class="b">${esc(it.title)}</div>` : '';
-      if (it.type === 'video' && it.video_id) {
-        return `<div class="doc"><div class="banner-video" style="margin-bottom:0"><iframe src="https://www.youtube.com/embed/${esc(it.video_id)}" title="${esc(it.title || 'ভিডিও')}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>${cap}</div>`;
-      }
-      if (it.type === 'video' && it.video_url && it.video_url.startsWith('/uploads/')) {
-        return `<div class="doc"><video controls preload="metadata" src="${esc(it.video_url)}" onerror="galleryVideoGone(this)">আপনার ব্রাউজারে ভিডিও চলছে না।</video>${cap}</div>`;
-      }
-      return `<div class="doc"><img src="${esc(it.photo_data || '')}" alt="${esc(it.title || 'ছবি')}">${cap}</div>`;
-    }).join('');
-  } catch (e) { el.innerHTML = '<p class="muted">গ্যালারি লোড হয়নি।</p>'; }
-}
-function galleryVideoGone(el) { el.outerHTML = '<p class="muted" style="padding:10px">ভিডিওটি আর নেই</p>'; }
-async function loadGalleryAdmin() {
-  const el = $('galleryAdminList');
-  if (!el) return;
-  try {
-    const j = await api('/api/gallery');
-    const items = j.items || [];
-    el.innerHTML = items.length ? items.map((it) => `<div class="flex" style="margin:6px 0"><span style="flex:1">${it.type === 'video' ? 'ভিডিও' : 'ছবি'} — ${esc(it.title || '(শিরোনাম নেই)')}</span><button class="btn sm danger" onclick="deleteGalleryItem(${it.id})">মুছুন</button></div>`).join('') : '<p class="muted">গ্যালারি খালি।</p>';
-  } catch (e) { el.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
-}
-// v1.10: গ্যালারিতে ছবি ও ভিডিও এক ফর্মে — ফাইলের ধরন দেখে ঠিক পথে যায়।
-// ছবি → ডাটাবেজ (১ MB পর্যন্ত); ভিডিও → সরাসরি আপলোড (১০ মিনিট পর্যন্ত,
-// ২০০ MB ক্যাপ); অথবা ইউটিউব লিংক। ফাইল না দিলে শুধু ইউটিউব লিংকও চলবে।
-async function addGalleryItem() {
-  const f = $('galFile').files[0];
-  const yt = $('galYoutubeUrl').value.trim();
-  const title = $('galTitle').value.trim();
-  if (f && f.type.startsWith('image/')) {
-    if (f.size > 1024 * 1024) return $('galMsg').innerHTML = '<div class="err">ছবি অনেক বড়। ১ MB-এর ছোট ছবি দিন।</div>';
-    try {
-      const data = await fileToDataURL(f);
-      if (data.length > 1400000) throw new Error('ছবি অনেক বড়। ১ MB-এর ছোট ছবি দিন।');
-      await api('/api/admin/gallery', { method: 'POST', body: JSON.stringify({ type: 'photo', title, photo_data: data }) });
-      $('galMsg').innerHTML = '<div class="okmsg">ছবি যোগ হয়েছে।</div>';
-    } catch (e) { return $('galMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
-  } else if (f && f.type.startsWith('video/')) {
-    if (f.size > 200 * 1024 * 1024) return $('galMsg').innerHTML = '<div class="err">ভিডিও অনেক বড়। ২০০ MB-এর ছোট ভিডিও দিন।</div>';
-    const dur = await videoDuration(f);
-    if (dur === null) return $('galMsg').innerHTML = '<div class="err">ভিডিওর দৈর্ঘ্য পড়া যায়নি — অন্য ফাইল চেষ্টা করুন।</div>';
-    if (dur > 600) return $('galMsg').innerHTML = '<div class="err">ভিডিও ১০ মিনিটের বেশি লম্বা। ১০ মিনিট পর্যন্ত ভিডিও দিন।</div>';
-    try {
-      const fd = new FormData();
-      fd.append('video', f); fd.append('title', title);
-      const r = await fetch('/api/admin/gallery/upload-video', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || 'আপলোড হয়নি');
-      $('galMsg').innerHTML = '<div class="okmsg">ভিডিও যোগ হয়েছে।</div>';
-    } catch (e) { return $('galMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
-  } else if (f) {
-    return $('galMsg').innerHTML = '<div class="err">শুধু ছবি বা ভিডিও ফাইল দিন।</div>';
-  } else if (yt) {
-    try {
-      await api('/api/admin/gallery', { method: 'POST', body: JSON.stringify({ type: 'video', title, video_url: yt }) });
-      $('galMsg').innerHTML = '<div class="okmsg">ভিডিও যোগ হয়েছে।</div>';
-    } catch (e) { return $('galMsg').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
-  } else {
-    return $('galMsg').innerHTML = '<div class="err">ছবি/ভিডিও ফাইল বাছাই করুন অথবা ইউটিউব লিংক দিন।</div>';
-  }
-  $('galFile').value = ''; $('galYoutubeUrl').value = ''; $('galTitle').value = '';
-  loadGallery(); loadGalleryAdmin();
-}
-// ভিডিও ফাইলের দৈর্ঘ্য (সেকেন্ডে) — <video> দিয়ে মেটাডাটা পড়া হয়
-function videoDuration(file) {
-  return new Promise((res) => {
-    const url = URL.createObjectURL(file);
-    const v = document.createElement('video');
-    v.preload = 'metadata';
-    v.onloadedmetadata = () => { const d = v.duration; URL.revokeObjectURL(url); res(isFinite(d) ? d : null); };
-    v.onerror = () => { URL.revokeObjectURL(url); res(null); };
-    v.src = url;
-  });
-}
-async function deleteGalleryItem(id) {
-  if (!confirm('এই ছবি/ভিডিও গ্যালারি থেকে মুছে ফেলবেন?')) return;
-  try { await api('/api/admin/gallery/' + id, { method: 'DELETE' }); loadGallery(); loadGalleryAdmin(); }
-  catch (e) { alert(e.message); }
-}
-
 // গত মাসের হিসাব — v1.10 থেকে লগইন লাগে (অ্যাকাউন্ট ছাড়া কেউ হিসাব দেখতে পারবে না)
 async function loadLastMonth() {
   if (!token) return;
@@ -374,7 +283,7 @@ async function loadDues() {
     $('adminFormMonthRow').classList.toggle('hidden', !j.can_view_all);
     $('duesMonthNote').textContent = j.can_view_all ? '' : 'চলতি মাসের চাঁদার হিসাব (' + MONTHS[j.month - 1] + ' ' + j.year + ')';
     $('duesList').innerHTML = '<table><tr><th>সদস্য</th><th>মাসিক অংক</th><th>এই মাসে দিয়েছেন</th><th>সব মিলিয়ে মোট</th><th>অবস্থা</th><th></th></tr>' +
-      j.payers.map((p) => `<tr><td><div class="flex">${p.photo ? `<img class="avatar sm" src="${esc(p.photo)}">` : ''}<span><b>${esc(p.name)}</b>${p.post ? `<br><span class="muted">${esc(p.post)}</span>` : ''}</span></div></td><td>${p.monthly_amount == null ? '<span class="muted">অংক বসানো হয়নি</span>' : tk(p.monthly_amount)}</td><td><b>${tk(p.month_total)}</b></td><td>${tk(p.total_given)}</td><td>${badge(p.status)}</td><td>${(isAdmin || isMod) ? p.payments.map((x) => `<div style="font-size:12px">${esc(x.method)} ${tk(x.amount)} ${x.trxid ? '(' + esc(x.trxid) + ')' : ''} ${isAdmin && x.status === 'যাচাই বাকি' ? `<button class="btn sm" onclick="confirmPay(${x.id})">পরিশোধ করুন</button>` : ''} ${isAdmin ? `<button class="btn sm danger" onclick="deletePay(${x.id})">মুছুন</button>` : ''}</div>`).join('') : ''}${isAdmin ? `<div style="margin-top:4px"><button class="btn sm" onclick="openDuesEdit(${p.user_id})">ইডিট</button></div><div style="margin-top:4px;font-size:12px">মাসিক অংক: <input type="number" min="0" id="dueAmt-${p.user_id}" value="${p.monthly_amount ?? ''}" style="width:80px;padding:4px"> <button class="btn sm" onclick="saveDuesAmount(${p.user_id})">অংক বদলান</button></div>` : ''}</td></tr>`).join('') + '</table>' +
+      j.payers.map((p) => `<tr><td><div class="flex">${p.photo ? `<img class="avatar sm" src="${esc(p.photo)}">` : ''}<span><b>${esc(p.name)}</b>${p.post ? `<br><span class="muted">${esc(p.post)}</span>` : ''}</span></div></td><td>${p.monthly_amount == null ? '<span class="muted">অংক বসানো হয়নি</span>' : tk(p.monthly_amount)}</td><td><b>${tk(p.month_total)}</b></td><td>${tk(p.total_given)}</td><td>${badge(p.status)}</td><td>${(isAdmin || isMod) ? p.payments.map((x) => `<div style="font-size:12px">${esc(x.method)} ${tk(x.amount)} ${x.trxid ? '(' + esc(x.trxid) + ')' : ''} ${isAdmin && x.status === 'যাচাই বাকি' ? `<button class="btn sm" onclick="confirmPay(${x.id})">পরিশোধ করুন</button>` : ''} ${isAdmin ? `<button class="btn sm" onclick="openDuesEdit(${p.user_id})">ইডিট</button> <button class="btn sm danger" onclick="deletePay(${x.id})">মুছুন</button>` : ''}</div>`).join('') + (p.ledger_entries || []).map((r) => `<div style="font-size:12px">${esc(r.category)} ${tk(r.amount)} <span class="muted">(${esc(String(r.entry_date).slice(0, 10))})</span>${isAdmin ? ` <button class="btn sm" onclick="editDuesLedgerEntry(${r.id}, ${p.user_id})">ইডিট</button> <button class="btn sm danger" onclick="deleteDuesLedgerEntry(${r.id}, ${p.user_id})">মুছুন</button>` : ''}</div>`).join('') : ''}${isAdmin ? `<div style="margin-top:4px"><button class="btn sm" onclick="openDuesEdit(${p.user_id})">ইডিট</button></div><div style="margin-top:4px;font-size:12px">মাসিক অংক: <input type="number" min="0" id="dueAmt-${p.user_id}" value="${p.monthly_amount ?? ''}" style="width:80px;padding:4px"> <button class="btn sm" onclick="saveDuesAmount(${p.user_id})">অংক বদলান</button></div>` : ''}</td></tr>`).join('') + '</table>' +
       (j.donors && j.donors.length ? '<h4 style="margin:14px 0 6px">অন্যান্য দাতা (এই মাসে)</h4><table>' + j.donors.map((d) => `<tr><td><b>${esc(d.name)}</b></td><td>${tk(d.total)}</td></tr>`).join('') + '</table>' : '');
     // যাচাই বাকি জমা: এডমিন দেখেন + পরিশোধ করেন; মডারেটর শুধু দেখেন
     $('adminDuesCard').classList.toggle('hidden', !(isAdmin || isMod));
@@ -451,7 +360,7 @@ function openDuesEdit(userId) {
       <div style="align-self:end"><button class="btn sm" onclick="saveDuesEntry(${x.id})">সেভ করুন</button> <button class="btn sm danger" onclick="deleteDuesEntry(${x.id}, ${userId})">মুছুন</button></div>
     </div>
   </div>`).join('');
-  const ledRows = (p.ledger_entries || []).map((r) => `<div class="flex" style="margin:6px 0"><span style="flex:1">${esc(r.category)} — ${tk(r.amount)} <span class="muted">(${esc(String(r.entry_date).slice(0, 10))})</span></span><button class="btn sm" onclick="editDuesLedgerEntry(${r.id}, ${userId})">ইডিট</button></div>`).join('');
+  const ledRows = (p.ledger_entries || []).map((r) => `<div class="flex" style="margin:6px 0"><span style="flex:1">${esc(r.category)} — ${tk(r.amount)} <span class="muted">(${esc(String(r.entry_date).slice(0, 10))})</span></span><button class="btn sm" onclick="editDuesLedgerEntry(${r.id}, ${userId})">ইডিট</button> <button class="btn sm danger" onclick="deleteDuesLedgerEntry(${r.id}, ${userId})">মুছুন</button></div>`).join('');
   $('duesEditBody').innerHTML =
     '<h4>চাঁদার জমা (' + (p.payments || []).length + 'টি)</h4>' + (payRows || '<p class="muted">এই মাসে কোনো চাঁদার জমা নেই।</p>') +
     '<h4 style="margin-top:12px">লেজারের আয় (' + (p.ledger_entries || []).length + 'টি)</h4>' + (ledRows || '<p class="muted">এই মাসে লেজারে কোনো আয় নেই।</p>');
@@ -489,6 +398,14 @@ async function editDuesLedgerEntry(id, userId) {
   try {
     await updateLedgerEntry(row, amount);
     await loadDues(); loadDashboard(); openDuesEdit(userId);
+  } catch (e) { alert(e.message); }
+}
+async function deleteDuesLedgerEntry(id, userId) {
+  if (!confirm('এই লেজার এন্ট্রি মুছে ফেলবেন?')) return;
+  try {
+    await api('/api/ledger/' + id, { method: 'DELETE' });
+    await loadDues(); loadDashboard();
+    if (!$('duesEditCard').classList.contains('hidden')) openDuesEdit(userId);
   } catch (e) { alert(e.message); }
 }
 
@@ -784,7 +701,6 @@ async function loadAdmin() {
     $('setPayNum').value = s.settings.payment_number || '';
     $('setPayNote').value = s.settings.payment_note || '';
     loadBannerAdmin();
-    loadGalleryAdmin();
   } catch (e) { $('payerAdminList').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 // সদস্যের প্রোফাইল এডিট (v1.7, শুধু এডমিন) — নাম, ফোন, ক্যাটাগরি, পদ, role,
@@ -903,6 +819,5 @@ async function downloadBackup(format) {
 
 fillMonthYear();
 loadBanner();
-loadGallery();
 loadLastMonth();
 loadMe();

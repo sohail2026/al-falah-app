@@ -72,7 +72,6 @@
       <div class="stat"><div class="n" id="stDues">—</div><div class="l">এই মাসে চাঁদা (পরিশোধ / মোট)</div></div>
     </div>
     <div class="card hidden" id="loginPromptCard"><h3>অ্যাকাউন্ট লগইন করুন</h3><p class="muted">হিসাবপত্র দেখতে ও চাঁদা দিতে লগইন করুন — উপরে মোবাইল নম্বর / Gmail ও ৪ সংখ্যার পিন দিয়ে ঢুকুন, অথবা নতুন অ্যাকাউন্ট খুলুন।</p></div>
-    <div class="card"><h3>গ্যালারি</h3><div id="galleryGrid" class="docgrid">লোড হচ্ছে…</div></div>
     <p id="monthScopeNote" class="muted"></p>
     <div class="card hidden" id="lastMonthCard"><h3>গত মাসের হিসাব</h3><div id="lastMonthSummary">—</div></div>
     <div class="card hidden" id="recentIncomeCard"><h3>সাম্প্রতিক আয়</h3><div id="recentIncomeList">লগইন করলে দেখা যাবে।</div></div>
@@ -281,18 +280,6 @@
       </div>
       <div class="flex" style="margin-top:10px"><button class="btn" onclick="saveBanner()">সেভ করুন</button></div>
       <div id="bannerMsg"></div>
-    </div>
-    <div class="card">
-      <h3>গ্যালারি</h3>
-      <p class="muted">হোম পেজের গ্যালারিতে ছবি ও ভিডিও একসাথে যোগ করা যায়। ভিডিও ১০ মিনিট পর্যন্ত (সরাসরি আপলোড অথবা ইউটিউব লিংক)। ছবি ও ভিডিও একই গ্যালারিতে দেখায়।</p>
-      <label>ছবি / ভিডিও ফাইল</label><input id="galFile" type="file" accept="image/*,video/*">
-      <p class="muted">ছবি ১ MB-এর ছোট হতে হবে (ডাটাবেজে থাকে); ভিডিও ১০ মিনিট পর্যন্ত, ২০০ MB-এর ছোট হতে হবে।</p>
-      <label>অথবা ইউটিউব লিংক দিন</label><input id="galYoutubeUrl" placeholder="https://www.youtube.com/watch?v=...">
-      <label>শিরোনাম (ঐচ্ছিক)</label><input id="galTitle" placeholder="যেমন: মসজিদের সামনে">
-      <div class="flex" style="margin-top:10px"><button class="btn" onclick="addGalleryItem()">গ্যালারিতে যোগ করুন</button></div>
-      <div id="galMsg"></div>
-      <h4 style="margin-top:16px">গ্যালারির তালিকা</h4>
-      <div id="galleryAdminList"></div>
     </div>
     <div class="card">
       <h3>হিসাব ব্যাকআপ</h3>
