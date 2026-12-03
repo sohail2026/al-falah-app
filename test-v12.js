@@ -142,11 +142,11 @@ async function main() {
   const memIncNov = await req('/api/ledger?month=11&year=2026&kind=income', {}, comTok);
   check('সদস্য নভেম্বরের আয় দেখতে পারে না (চলতি মাসই পায়)', memIncNov.j.month === NOW_M, JSON.stringify({ m: memIncNov.j.month }));
 
-  // 13. গত মাসের হিসাব — লগইন ছাড়াই সবাই দেখতে পারে
-  const lm = await req('/api/last-month');
+  // 13. গত মাসের হিসাব — v1.10 থেকে লগইন লাগে
+  const lm = await req('/api/last-month', {}, adminTok);
   const prevM = NOW_M === 1 ? 12 : NOW_M - 1;
   const prevY = NOW_M === 1 ? NOW_Y - 1 : NOW_Y;
-  check('গত মাসের হিসাব পাবলিক (লগইন ছাড়া)', lm.status === 200 && lm.j.month === prevM && lm.j.year === prevY, JSON.stringify(lm.j));
+  check('গত মাসের হিসাব লগইন লাগে (v1.10)', lm.status === 200 && lm.j.month === prevM && lm.j.year === prevY, JSON.stringify(lm.j));
   if (prevM === 11 && prevY === 2026) {
     check('গত মাস (নভেম্বর) আয় ৩৩০০', lm.j.income === 3300, 'got ' + lm.j.income);
     check('গত মাস (নভেম্বর) ব্যয় ৩৫৫০', lm.j.expense === 3550, 'got ' + lm.j.expense);

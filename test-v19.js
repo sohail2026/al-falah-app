@@ -1,13 +1,13 @@
 // v1.9 test (gallery) — Al-Falah app (pg-mem, কোনো আসল DB লাগে না)
 // চালানো: node test-v19.js
-// মালিকের v1.9 তালিকার ২ নম্বর (২০২৬-১২-০৩): হোমে বিভিন্ন ছবি ও ৩০ সেকেন্ডের ভিডিও
-//  দেওয়ার অপশন — \"গ্যালারি\" সেকশন:
+// মালিকের v1.9 তালিকার ২ নম্বর (২০২৬-১২-০৩): হোমে বিভিন্ন ছবি ও ভিডিও
+//  দেওয়ার অপশন — "গ্যালারি" সেকশন (v1.10: ৩০ সেকেন্ডের সীমা নেই — ভিডিও
+//  ১০ মিনিট পর্যন্ত সরাসরি আপলোড অথবা ইউটিউব লিংক; ছবি ও ভিডিও এক ফর্মে):
 //  - নতুন টেবিল gallery (photo/video, শিরোনাম, ছবির ডেটা / ইউটিউব লিংক+ID)।
 //  - GET /api/gallery পাবলিক (লগইন ছাড়াও সবাই দেখতে পারেন), নতুন আগে (id DESC)।
 //  - POST / DELETE শুধু Super Admin (adminOnly) — সাধারণ সদস্য ও মডারেটর ৪০৩।
-//  - ছবি ডাটাবেজে থাকে (রিস্টার্টে মুছে না), ১ MB-এর বেশি হলে ৪০০; ভিডিও শুধু
-//    ইউটিউব লিংক — ফাইল আপলোড নয় (Render free ডিস্ক ephemeral, আপলোড করা
-//    ভিডিও রিস্টার্টে মুছে যাবে); ভুল লিংকে ৪০০ \"সঠিক ইউটিউব লিংক দিন\"।
+//  - ছবি ডাটাবেজে থাকে (রিস্টার্টে মুছে না), ১ MB-এর বেশি হলে ৪০০; ভিডিও
+//    সরাসরি আপলোড (v1.10) অথবা ইউটিউব লিংক; ভুল লিংকে ৪০০ "সঠিক ইউটিউব লিংক দিন"।
 process.env.USE_PGMEM = 'true';
 const srv = require('./server.js');
 
@@ -116,11 +116,11 @@ async function main() {
   check('সার্ভারে gallery টেবিল ও এন্ডপয়েন্ট আছে', srvSrc.includes('CREATE TABLE IF NOT EXISTS gallery') && srvSrc.includes("'/api/gallery'") && srvSrc.includes("'/api/admin/gallery'") && srvSrc.includes("'/api/admin/gallery/:id'"), '');
   const htmlSrc = fs.readFileSync('./public/index.html', 'utf8');
   check('হোম পেজে গ্যালারি কার্ড আছে (stats-এর পরে)', htmlSrc.includes('গ্যালারি') && htmlSrc.includes('id="galleryGrid"'), '');
-  check('এডমিন প্যানেলে গ্যালারি ফর্ম আছে', htmlSrc.includes('galPhotoFile') && htmlSrc.includes('galPhotoTitle') && htmlSrc.includes('galVideoUrl') && htmlSrc.includes('galVideoTitle') && htmlSrc.includes('galleryAdminList'), '');
-  check('ভিডিও ফর্মে ৩০ সেকেন্ডের হিন্ট আছে', htmlSrc.includes('৩০ সেকেন্ডের ভিডিওর YouTube লিংক দিন'), '');
+  check('এডমিন প্যানেলে গ্যালারি ফর্ম একটাই (ছবি+ভিডিও এক ফর্ম, v1.10)', htmlSrc.includes('galFile') && htmlSrc.includes('galTitle') && htmlSrc.includes('galYoutubeUrl') && htmlSrc.includes('addGalleryItem') && htmlSrc.includes('গ্যালারিতে যোগ করুন') && htmlSrc.includes('galleryAdminList') && !htmlSrc.includes('galPhotoFile') && !htmlSrc.includes('galVideoUrl'), '');
+  check('গ্যালারি ফর্মে ৩০ সেকেন্ডের উল্লেখ নেই (v1.10 — ১০ মিনিট পর্যন্ত)', !htmlSrc.includes('৩০ সেকেন্ড') && htmlSrc.includes('১০ মিনিট পর্যন্ত'), '');
   const appjsSrc = fs.readFileSync('./public/app.js', 'utf8');
   check('ক্লায়েন্ট গ্যালারি লোড করে (লগইন ছাড়াও)', appjsSrc.includes('function loadGallery') && appjsSrc.includes("fetch('/api/gallery')"), '');
-  check('ক্লায়েন্টে গ্যালারি যোগ/মোছার ফাংশন আছে', appjsSrc.includes('function addGalleryPhoto') && appjsSrc.includes('function addGalleryVideo') && appjsSrc.includes('function deleteGalleryItem') && appjsSrc.includes('function loadGalleryAdmin'), '');
+  check('ক্লায়েন্টে গ্যালারি যোগ/মোছার ফাংশন আছে (v1.10 এক ফর্ম)', appjsSrc.includes('function addGalleryItem') && appjsSrc.includes('function deleteGalleryItem') && appjsSrc.includes('function loadGalleryAdmin'), '');
   check('খালি গ্যালারির লেখা আছে', appjsSrc.includes('এখনো কোনো ছবি/ভিডিও নেই।'), '');
   check('ভিডিও ইউটিউব embed হিসেবে দেখায়', appjsSrc.includes('youtube.com/embed/'), '');
   check('ক্লায়েন্টে ১ MB-এর বেশি ছবি আটকায়', appjsSrc.includes('1024 * 1024') && appjsSrc.includes('১ MB-এর ছোট ছবি দিন'), '');

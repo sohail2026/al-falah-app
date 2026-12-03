@@ -15,7 +15,7 @@
   "name": "al-falah-islamic-social-development-council",
   "scripts": {
     "start": "node server.js",
-    "test": "node test-v12.js && node test-v13.js && node test-v14.js && node test-v15.js && node test-v16.js && node test-v17.js && node test-v18.js && node test-v19.js"
+    "test": "node test-v12.js && node test-v13.js && node test-v14.js && node test-v15.js && node test-v16.js && node test-v17.js && node test-v18.js && node test-v19.js && node test-v110.js"
   },
   "version": "1.0.0"
 }

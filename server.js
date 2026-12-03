@@ -276,6 +276,17 @@ const SCHEMA = [
   created_by INTEGER REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 )`,
+`CREATE TABLE IF NOT EXISTS ips_fund (
+  id SERIAL PRIMARY KEY,
+  person_name TEXT NOT NULL,
+  amount NUMERIC NOT NULL,
+  month INTEGER NOT NULL,
+  year INTEGER NOT NULL,
+  entry_date DATE NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)`,
 ];
 
 // ---------------- v1.1 migration (লাইভ DB-তে নিরাপদ, idempotent) ----------------
@@ -612,6 +623,20 @@ const upload = multer({
   }),
   limits: { fileSize: 5 * 1024 * 1024 },
 });
+// আপলোড ফোল্ডার না থাকলে বানিয়ে নেওয়া — নাহলে multer ফাইল লিখতে পারে না।
+// (গ্যালারি ভিডিও public/uploads/videos-এ থাকে; Render free ডিস্ক ephemeral,
+// তাই রিস্টার্টে মুছে যেতে পারে — মালিক ঝুঁকি মেনে নিয়েছেন, v1.10।)
+for (const d of ['uploads', path.join('uploads', 'videos')]) {
+  try { fs.mkdirSync(path.join(__dirname, 'public', d), { recursive: true }); } catch (e) {}
+}
+// গ্যালারি ভিডিও সরাসরি আপলোড (v1.10) — ১০ মিনিট পর্যন্ত, ২০০ MB ক্যাপ।
+const uploadVideo = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, path.join(__dirname, 'public', 'uploads', 'videos')),
+    filename: (req, file, cb) => cb(null, Date.now() + '-' + file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_')),
+  }),
+  limits: { fileSize: 200 * 1024 * 1024 },
+});
 
 const needDb = (req, res, next) => {
   if (!dbReady) return res.status(503).json({ error: dbErrorMsg || 'ডাটাবেজ এখনো তৈরি হয়নি। DATABASE_URL সেট করে সার্ভার রিস্টার্ট করুন।' });
@@ -864,10 +889,11 @@ app.put('/api/admin/home-banner', needDb, auth, adminOnly, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// ---------------- হোম গ্যালারি (v1.9) ----------------
-// হোম পেজের গ্যালারি: ছবি ও ৩০ সেকেন্ডের ভিডিও। ছবি ডাটাবেজে থাকে (রিস্টার্টে মুছে না);
-// ভিডিও শুধু ইউটিউব লিংক — ফাইল আপলোড নয় (Render free ডিস্ক ephemeral, আপলোড করা
-// ভিডিও রিস্টার্টে মুছে যাবে)। দেখা সবাই পারে (লগইন ছাড়াও); লেখা শুধু Super Admin।
+// ---------------- হোম গ্যালারি (v1.9 + v1.10) ----------------
+// হোম পেজের গ্যালারি: ছবি ও ভিডিও এক জায়গায়। ছবি ডাটাবেজে থাকে (রিস্টার্টে মুছে না);
+// ভিডিও সরাসরি আপলোড (১০ মিনিট পর্যন্ত, public/uploads/videos-এ থাকে — Render free
+// ডিস্ক ephemeral, তাই রিস্টার্টে মুছে যেতে পারে; মালিক ঝুঁকি মেনে নিয়েছেন) অথবা
+// ইউটিউব লিংক। দেখা সবাই পারে (লগইন ছাড়াও); লেখা শুধু Super Admin।
 app.get('/api/gallery', needDb, async (req, res) => {
   const r = await q(`SELECT id, type, title, photo_data, video_url, video_id, created_at FROM gallery ORDER BY id DESC`);
   res.json({ items: r.rows });
@@ -891,14 +917,32 @@ app.post('/api/admin/gallery', needDb, auth, adminOnly, async (req, res) => {
     return res.status(400).json({ error: 'ধরন ঠিক করুন (ছবি / ভিডিও)' });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+app.post('/api/admin/gallery/upload-video', needDb, auth, adminOnly, uploadVideo.single('video'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'ভিডিও ফাইল দিন' });
+    if (!String(req.file.mimetype || '').startsWith('video/')) {
+      fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ error: 'শুধু ভিডিও ফাইল আপলোড করা যায়' });
+    }
+    const t = String(req.body.title || '').trim();
+    const url = '/uploads/videos/' + req.file.filename;
+    const ins = await q(`INSERT INTO gallery (type, title, video_url, video_id, created_by) VALUES ('video',$1,$2,NULL,$3) RETURNING id, type, title, photo_data, video_url, video_id, created_at`, [t, url, req.user.id]);
+    res.json({ ok: true, item: ins.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
 app.delete('/api/admin/gallery/:id', needDb, auth, adminOnly, async (req, res) => {
+  const r = await q(`SELECT * FROM gallery WHERE id=$1`, [req.params.id]);
+  if (r.rows.length && r.rows[0].video_url && r.rows[0].video_url.startsWith('/uploads/')) {
+    fs.unlink(path.join(__dirname, 'public', r.rows[0].video_url), () => {});
+  }
   await q(`DELETE FROM gallery WHERE id=$1`, [req.params.id]);
   res.json({ ok: true });
 });
 
 // ---------------- Dashboard ----------------
-// গত মাসের হিসাব — লগইন ছাড়াই সবাই দেখতে পারে (হোম পেজের "গত মাসের হিসাব" কার্ড)
-app.get('/api/last-month', needDb, async (req, res) => {
+// গত মাসের হিসাব — v1.10 থেকে লগইন লাগে (মালিকের নির্দেশ: অ্যাকাউন্ট ছাড়া
+// কেউ হিসাব দেখতে পারবে না — v1.2-এর "সবাই দেখবে" নিয়ম বদলে গেছে)।
+app.get('/api/last-month', needDb, auth, async (req, res) => {
   const now = new Date();
   let m = now.getMonth(), y = now.getFullYear(); // getMonth 0-ভিত্তিক: বর্তমান মাসের আগের মাস
   if (m === 0) { m = 12; y -= 1; }
@@ -1066,6 +1110,18 @@ app.get('/api/dues', needDb, auth, async (req, res) => {
     (byUser[k] = byUser[k] || []).push(r);
   });
   const mt = await monthTotals(month, year);
+  // v1.10: এই মাসে লেজার আয় হিসেবে ঢোকা টাকা (নভেম্বর ২০২৬-এর চাঁদা শুধু
+  // লেজারেই আছে, dues টেবিলে নেই) — প্রত্যেক চাঁদাদাতার নামে মিলিয়ে তার
+  // লেজার এন্ট্রিগুলোও দেওয়া হয়, যাতে চাঁদার পাতা থেকেই সেগুলো ইডিট করা যায়।
+  const ledRows = await q(`SELECT * FROM ledger WHERE kind='income' AND month=$1 AND year=$2 ORDER BY entry_date DESC, id DESC`, [month, year]);
+  const usersByName = new Map((await q(`SELECT id, name FROM users`)).rows.map((u) => [u.name, u.id]));
+  const ledByUser = {};
+  ledRows.rows.forEach((r) => {
+    if (!r.person_name || NON_PERSON_ENTRIES.has(r.person_name)) return;
+    const id = usersByName.get(DONOR_MAP[r.person_name] || r.person_name);
+    if (!id) return;
+    (ledByUser[id] = ledByUser[id] || []).push(r);
+  });
   const { byId: totals } = await computeTotals();
   const list = payers.rows.map((p) => {
     const ds = byUser[p.id] || [];
@@ -1081,7 +1137,7 @@ app.get('/api/dues', needDb, auth, async (req, res) => {
     else status = 'বাকি';
     return { user_id: p.id, name: p.name, photo: p.photo, category: p.category, post: p.post,
       monthly_amount: due, paid, donated, month_total: monthTotal,
-      total_given: totals.get(p.id) || 0, status, payments: ds };
+      total_given: totals.get(p.id) || 0, status, payments: ds, ledger_entries: ledByUser[p.id] || [] };
   });
   // যেসব জমা মাসিক তালিকার বাইরের নামে আছে, সেগুলোও দেখাই
   const payerIds = new Set(payers.rows.map((p) => p.id));
@@ -1126,18 +1182,73 @@ app.post('/api/dues/:id/confirm', needDb, auth, adminOnly, async (req, res) => {
 });
 app.put('/api/dues/:id', needDb, auth, adminOnly, async (req, res) => {
   try {
-    const { amount, method, trxid, status, entry_date } = req.body;
+    const { amount, method, trxid, status, entry_date, month, year } = req.body;
     // v1.8: বিকাশ/নগদ/রকেটে TrxID ছাড়া জমা নেওয়া হয় না (ক্যাশে লাগে না)
     if (['বিকাশ', 'নগদ', 'রকেট'].includes(method) && !String(trxid || '').trim()) return res.status(400).json({ error: 'TrxID দিন' });
     if (!validEntryDate(entry_date)) return res.status(400).json({ error: 'তারিখ ০৩.০৬.২০২৬ বা তার পরের হতে হবে' });
-    const upd = await q(`UPDATE dues SET amount=$1, method=$2, trxid=$3, status=$4, entry_date=$5 WHERE id=$6 RETURNING *`,
-      [Number(amount), method, String(trxid || '').trim(), status, entry_date, req.params.id]);
-    if (!upd.rows.length) return res.status(404).json({ error: 'পাওয়া যায়নি' });
+    if (!(Number(amount) > 0)) return res.status(400).json({ error: 'সঠিক টাকার অংক দিন' });
+    // v1.10: মাস/সাল বদলানো যায় (ভুল মাসে ঢোকা জমা ঠিক মাসে নেওয়া যায়) — না দিলে আগের মাসই থাকে
+    if (month !== undefined && month !== null && month !== '' && !(parseInt(month, 10) >= 1 && parseInt(month, 10) <= 12)) return res.status(400).json({ error: 'মাস ঠিক নয়' });
+    if (year !== undefined && year !== null && year !== '' && !(parseInt(year, 10) >= 2026)) return res.status(400).json({ error: 'সাল ঠিক নয়' });
+    const cur = await q(`SELECT * FROM dues WHERE id=$1`, [req.params.id]);
+    if (!cur.rows.length) return res.status(404).json({ error: 'পাওয়া যায়নি' });
+    const newMonth = (month !== undefined && month !== null && month !== '') ? parseInt(month, 10) : cur.rows[0].month;
+    const newYear = (year !== undefined && year !== null && year !== '') ? parseInt(year, 10) : cur.rows[0].year;
+    const upd = await q(`UPDATE dues SET amount=$1, method=$2, trxid=$3, status=$4, entry_date=$5, month=$6, year=$7 WHERE id=$8 RETURNING *`,
+      [Number(amount), method, String(trxid || '').trim(), status, entry_date, newMonth, newYear, req.params.id]);
     res.json({ ok: true, payment: upd.rows[0] });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.delete('/api/dues/:id', needDb, auth, adminOnly, async (req, res) => {
   await q(`DELETE FROM dues WHERE id=$1`, [req.params.id]);
+  res.json({ ok: true });
+});
+
+// ---------------- আইপিএস তহবিল (v1.10) ----------------
+// আলাদা তহবিল: আইপিএসের জন্য যারা টাকা দিয়েছেন, তাদের নাম আলাদা থাকে।
+// মোট আয়/ব্যয় বা গত মাসের হিসাবে এর টাকা যোগ হয় না — সম্পূর্ণ আলাদা।
+app.get('/api/ips-fund', needDb, auth, async (req, res) => {
+  const now = new Date();
+  const m = parseInt(req.query.month, 10), y = parseInt(req.query.year, 10);
+  const month = (m >= 1 && m <= 12) ? m : now.getMonth() + 1;
+  const year = (y >= 2026) ? y : now.getFullYear();
+  const rows = await q(`SELECT * FROM ips_fund WHERE month=$1 AND year=$2 ORDER BY entry_date DESC, id DESC`, [month, year]);
+  const mt = await q(`SELECT COALESCE(SUM(amount),0) s FROM ips_fund WHERE month=$1 AND year=$2`, [month, year]);
+  const at = await q(`SELECT COALESCE(SUM(amount),0) s FROM ips_fund`);
+  res.json({ month, year, entries: rows.rows, month_total: Number(mt.rows[0].s), all_total: Number(at.rows[0].s) });
+});
+function validIpsBody(b) {
+  const m = parseInt(b.month, 10), y = parseInt(b.year, 10);
+  if (!(m >= 1 && m <= 12)) return 'মাস ঠিক নয়';
+  if (!(y >= 2026)) return 'সাল ঠিক নয়';
+  if (!String(b.person_name || '').trim()) return 'দাতার নাম দিন';
+  if (!(Number(b.amount) > 0)) return 'সঠিক টাকার অংক দিন';
+  if (!validEntryDate(b.entry_date)) return 'তারিখ ০৩.০৬.২০২৬ বা তার পরের হতে হবে';
+  return null;
+}
+app.post('/api/admin/ips-fund', needDb, auth, adminOnly, async (req, res) => {
+  try {
+    const err = validIpsBody(req.body);
+    if (err) return res.status(400).json({ error: err });
+    const { person_name, amount, month, year, entry_date, note } = req.body;
+    const ins = await q(`INSERT INTO ips_fund (person_name, amount, month, year, entry_date, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [String(person_name).trim(), Number(amount), parseInt(month, 10), parseInt(year, 10), entry_date, String(note || '').trim(), req.user.id]);
+    res.json({ ok: true, entry: ins.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+app.put('/api/admin/ips-fund/:id', needDb, auth, adminOnly, async (req, res) => {
+  try {
+    const err = validIpsBody(req.body);
+    if (err) return res.status(400).json({ error: err });
+    const { person_name, amount, month, year, entry_date, note } = req.body;
+    const upd = await q(`UPDATE ips_fund SET person_name=$1, amount=$2, month=$3, year=$4, entry_date=$5, note=$6 WHERE id=$7 RETURNING *`,
+      [String(person_name).trim(), Number(amount), parseInt(month, 10), parseInt(year, 10), entry_date, String(note || '').trim(), req.params.id]);
+    if (!upd.rows.length) return res.status(404).json({ error: 'পাওয়া যায়নি' });
+    res.json({ ok: true, entry: upd.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+app.delete('/api/admin/ips-fund/:id', needDb, auth, adminOnly, async (req, res) => {
+  await q(`DELETE FROM ips_fund WHERE id=$1`, [req.params.id]);
   res.json({ ok: true });
 });
 

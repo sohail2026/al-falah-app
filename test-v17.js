@@ -184,8 +184,8 @@ async function main() {
   check('ডুপ্লিকেট না থাকলে শুধু নাম ঠিক হয় (মোঃ শামীম হাসান)', !!(await userRow('মোঃ শামীম হাসান')) && !(await userRow('মোঃ শামীম মিয়া')), 'name not fixed');
 
   // ============ 6. রিগ্রেশন ============
-  const lm = await req('/api/last-month');
-  check('গত মাসের হিসাব পাবলিক (আয় ৩৩০০, ব্যয় ৩৫৫০)', lm.status === 200 && lm.j.income === 3300 && lm.j.expense === 3550, JSON.stringify(lm.j));
+  const lm = await req('/api/last-month', {}, adminTok);
+  check('গত মাসের হিসাব লগইন লাগে (আয় ৩৩০০, ব্যয় ৩৫৫০)', lm.status === 200 && lm.j.income === 3300 && lm.j.expense === 3550, JSON.stringify(lm.j));
   const duesReg = await req('/api/dues?month=12&year=2026', {}, adminTok);
   // সিড ১৪ + এডিটে চাঁদা দেওয়া পরীক্ষা সদস্য + মার্জে চাঁদা পাওয়া মার্জ রাখা = ১৬
   check('মাসিক চাঁদার তালিকায় ১৬ জন — শামীম ৳২০০', (duesReg.j.payers || []).length === 16 && (duesReg.j.payers || []).some((p) => p.name === 'মোঃ শামীম হাসান' && Number(p.monthly_amount) === 200), JSON.stringify((duesReg.j.payers || []).map((p) => p.name)));

@@ -159,7 +159,7 @@ async function main() {
   check('syncFormMonth ফাংশন আছে', appjsSrc.includes('function syncFormMonth'));
   check('syncFormMonth শুধু এডমিন/মডারেটরের জন্য কাজ করে', appjsSrc.includes("me.role === 'super_admin' || me.is_moderator") && appjsSrc.includes('function syncFormMonth'));
   check('ফর্মের মাস বাছাই শুধু সব মাস দেখতে পারলে দেখায়', appjsSrc.includes("$('payFormMonthRow').classList.toggle('hidden', !j.can_view_all)"));
-  check('ফর্মের মাস বাছাইয়ে পুরো ১২ মাস + সাল (অক্টোবর শুধু নয়)', appjsSrc.includes("for (const id of ['duesMonth', 'ledMonth', 'payFormMonth', 'adminFormMonth'])") && appjsSrc.includes("for (const id of ['duesYear', 'ledYear', 'payFormYear', 'adminFormYear'])"));
+  check('ফর্মের মাস বাছাইয়ে পুরো ১২ মাস + সাল (অক্টোবর শুধু নয়)', appjsSrc.includes("for (const id of ['duesMonth', 'ledMonth', 'payFormMonth', 'adminFormMonth', 'ipsMonth', 'ipsFormMonth'])") && appjsSrc.includes("for (const id of ['duesYear', 'ledYear', 'payFormYear', 'adminFormYear', 'ipsYear', 'ipsFormYear'])"));
   check('জমা দেওয়ার পর ওই মাসের তালিকা দেখায়', appjsSrc.includes("$('duesMonth').value = m;"));
   check('ক্লায়েন্টে TrxID ছাড়া জমা আটকায়', appjsSrc.includes("TrxID দিন"));
   const srvSrc = require('fs').readFileSync('./server.js', 'utf8');
