@@ -266,6 +266,16 @@ const SCHEMA = [
   created_by INTEGER REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 )`,
+`CREATE TABLE IF NOT EXISTS gallery (
+  id SERIAL PRIMARY KEY,
+  type TEXT NOT NULL CHECK (type IN ('photo','video')),
+  title TEXT NOT NULL DEFAULT '',
+  photo_data TEXT,
+  video_url TEXT NOT NULL DEFAULT '',
+  video_id TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)`,
 ];
 
 // ---------------- v1.1 migration (লাইভ DB-তে নিরাপদ, idempotent) ----------------
@@ -852,6 +862,38 @@ app.put('/api/admin/home-banner', needDb, auth, adminOnly, async (req, res) => {
     }
     res.json({ ok: true, banner: await getBanner() });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ---------------- হোম গ্যালারি (v1.9) ----------------
+// হোম পেজের গ্যালারি: ছবি ও ৩০ সেকেন্ডের ভিডিও। ছবি ডাটাবেজে থাকে (রিস্টার্টে মুছে না);
+// ভিডিও শুধু ইউটিউব লিংক — ফাইল আপলোড নয় (Render free ডিস্ক ephemeral, আপলোড করা
+// ভিডিও রিস্টার্টে মুছে যাবে)। দেখা সবাই পারে (লগইন ছাড়াও); লেখা শুধু Super Admin।
+app.get('/api/gallery', needDb, async (req, res) => {
+  const r = await q(`SELECT id, type, title, photo_data, video_url, video_id, created_at FROM gallery ORDER BY id DESC`);
+  res.json({ items: r.rows });
+});
+app.post('/api/admin/gallery', needDb, auth, adminOnly, async (req, res) => {
+  try {
+    const { type, title, photo_data, video_url } = req.body;
+    const t = String(title || '').trim();
+    if (type === 'photo') {
+      if (!photo_data || typeof photo_data !== 'string' || !photo_data.startsWith('data:image/')) return res.status(400).json({ error: 'ছবি দিন' });
+      if (photo_data.length > 1400000) return res.status(400).json({ error: 'ছবি অনেক বড়। ১ MB-এর ছোট ছবি দিন।' });
+      const ins = await q(`INSERT INTO gallery (type, title, photo_data, created_by) VALUES ('photo',$1,$2,$3) RETURNING id, type, title, photo_data, video_url, video_id, created_at`, [t, photo_data, req.user.id]);
+      return res.json({ ok: true, item: ins.rows[0] });
+    }
+    if (type === 'video') {
+      const vid = youtubeId(video_url);
+      if (!vid) return res.status(400).json({ error: 'সঠিক ইউটিউব লিংক দিন' });
+      const ins = await q(`INSERT INTO gallery (type, title, video_url, video_id, created_by) VALUES ('video',$1,$2,$3,$4) RETURNING id, type, title, photo_data, video_url, video_id, created_at`, [t, String(video_url).trim(), vid, req.user.id]);
+      return res.json({ ok: true, item: ins.rows[0] });
+    }
+    return res.status(400).json({ error: 'ধরন ঠিক করুন (ছবি / ভিডিও)' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+app.delete('/api/admin/gallery/:id', needDb, auth, adminOnly, async (req, res) => {
+  await q(`DELETE FROM gallery WHERE id=$1`, [req.params.id]);
+  res.json({ ok: true });
 });
 
 // ---------------- Dashboard ----------------
