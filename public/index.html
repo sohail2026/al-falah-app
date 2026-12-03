@@ -55,6 +55,7 @@
     <button data-tab="members" onclick="go('members')">সদস্যবৃন্দ</button>
     <button data-tab="dues" onclick="go('dues')">মাসিক চাঁদা</button>
     <button data-tab="ledger" onclick="go('ledger')">আয়-ব্যয়</button>
+    <button data-tab="ips" onclick="go('ips')">আইপিএস তহবিল</button>
     <button data-tab="docs" onclick="go('docs')">ডকুমেন্ট ও ছবি</button>
     <button data-tab="profile" onclick="go('profile')">আমার প্রোফাইল</button>
     <button data-tab="admin" id="adminTab" class="hidden" onclick="go('admin')">এডমিন প্যানেল</button>
@@ -63,19 +64,20 @@
   <!-- হোম -->
   <section id="tab-home">
     <div id="homeBanner"><img class="banner" src="/group-photo.jpg" alt="সদস্যদের দলগত ছবি"></div>
-    <div class="stats">
+    <div class="stats" id="statsRow">
       <div class="stat"><div class="n" id="stIncome">—</div><div class="l" id="lblIncome">মোট আয়</div></div>
       <div class="stat"><div class="n" id="stExpense">—</div><div class="l" id="lblExpense">মোট ব্যয়</div></div>
       <div class="stat gold"><div class="n" id="stBalance">—</div><div class="l" id="lblBalance">বর্তমান তহবিল</div></div>
       <div class="stat" id="stMonthCard"><div class="n" id="stMonth">—</div><div class="l">এই মাসের আয় — ব্যয়</div></div>
       <div class="stat"><div class="n" id="stDues">—</div><div class="l">এই মাসে চাঁদা (পরিশোধ / মোট)</div></div>
     </div>
+    <div class="card hidden" id="loginPromptCard"><h3>অ্যাকাউন্ট লগইন করুন</h3><p class="muted">হিসাবপত্র দেখতে ও চাঁদা দিতে লগইন করুন — উপরে মোবাইল নম্বর / Gmail ও ৪ সংখ্যার পিন দিয়ে ঢুকুন, অথবা নতুন অ্যাকাউন্ট খুলুন।</p></div>
     <div class="card"><h3>গ্যালারি</h3><div id="galleryGrid" class="docgrid">লোড হচ্ছে…</div></div>
     <p id="monthScopeNote" class="muted"></p>
     <div class="card" id="lastMonthCard"><h3>গত মাসের হিসাব</h3><div id="lastMonthSummary">—</div></div>
-    <div class="card"><h3>সাম্প্রতিক আয়</h3><div id="recentIncomeList">লগইন করলে দেখা যাবে।</div></div>
-    <div class="card"><h3>সাম্প্রতিক ব্যয়</h3><div id="recentExpenseList">লগইন করলে দেখা যাবে।</div></div>
-    <div class="card"><h3>পেমেন্টের নিয়ম</h3><p id="payInfo">—</p><p class="muted">বিকাশ / নগদ / রকেটে টাকা পাঠিয়ে TrxID দিয়ে, অথবা সরাসরি হাতে ক্যাশ দিয়ে মাসিক চাঁদা পাতায় জমা দিন। এডমিন যাচাই করে পরিশোধ করবেন।</p></div>
+    <div class="card" id="recentIncomeCard"><h3>সাম্প্রতিক আয়</h3><div id="recentIncomeList">লগইন করলে দেখা যাবে।</div></div>
+    <div class="card" id="recentExpenseCard"><h3>সাম্প্রতিক ব্যয়</h3><div id="recentExpenseList">লগইন করলে দেখা যাবে।</div></div>
+    <div class="card" id="payInfoCard"><h3>পেমেন্টের নিয়ম</h3><p id="payInfo">—</p><p class="muted">বিকাশ / নগদ / রকেটে টাকা পাঠিয়ে TrxID দিয়ে, অথবা সরাসরি হাতে ক্যাশ দিয়ে মাসিক চাঁদা পাতায় জমা দিন। এডমিন যাচাই করে পরিশোধ করবেন।</p></div>
   </section>
 
   <!-- সদস্য -->
@@ -96,7 +98,18 @@
       </div>
       <p id="duesMonthNote" class="muted"></p>
       <p class="muted" id="duesPayerNote">মাসিক চাঁদা দেয় এমন সদস্যদের তালিকা। প্রত্যেকের মাসিক অংক আলাদা করে এডমিন বসান।</p>
+      <div class="flex" style="margin:8px 0">
+        <button class="btn" onclick="downloadDues()">চাঁদার হিসাব ডাউনলোড</button>
+        <div><label>প্যাডের তারিখ</label><input id="duesDlDate" type="date"></div>
+      </div>
       <div id="duesList"></div>
+    </div>
+    <div class="card hidden" id="duesEditCard">
+      <h3 id="duesEditTitle">ইডিট</h3>
+      <p class="muted">এই মাসের চাঁদার জমা ও লেজারের আয় — দুটোই এখান থেকে বদলানো যায় (শুধু Super Admin)।</p>
+      <div id="duesEditBody"></div>
+      <div class="flex" style="margin-top:10px"><button class="btn ghost" onclick="closeDuesEdit()">বন্ধ করুন</button></div>
+      <div id="duesEditMsg"></div>
     </div>
     <div class="card" id="payCard">
       <h3>চাঁদা জমা দিন</h3>
@@ -143,6 +156,11 @@
         <button class="btn ghost" id="ledAllBtn" style="align-self:flex-end" onclick="loadLedger(true)">সব মাস</button>
       </div>
       <p id="ledMonthNote" class="muted"></p>
+      <div class="flex" style="margin:8px 0">
+        <button class="btn" onclick="downloadLedger('income')">আয়ের হিসাব ডাউনলোড</button>
+        <button class="btn" onclick="downloadLedger('expense')">ব্যয়ের হিসাব ডাউনলোড</button>
+        <div><label>প্যাডের তারিখ</label><input id="ledDlDate" type="date"></div>
+      </div>
       <div class="flex" style="margin-top:8px">
         <button class="btn on" id="ledTabIncome" onclick="setLedTab('income')">আয়</button>
         <button class="btn ghost" id="ledTabExpense" onclick="setLedTab('expense')">ব্যয়</button>
@@ -163,6 +181,34 @@
       <div class="flex" style="margin-top:10px"><button class="btn" onclick="addLedger()">যোগ করুন</button></div>
       <div id="ledMsg"></div>
       <p class="muted">তারিখ ০৩.০৬.২০২৬ বা তার পরের হতে হবে। মাস ড্রপডাউন থেকে বাছাই করা যায়, তারিখ ক্যালেন্ডার থেকে বাছাই করুন — হাতে টাইপ করতে হয় না।</p>
+    </div>
+  </section>
+
+  <!-- আইপিএস তহবিল (v1.10) -->
+  <section id="tab-ips" class="hidden">
+    <div class="card">
+      <h3>আইপিএস তহবিল</h3>
+      <p class="muted">আইপিএসের জন্য যারা টাকা দিয়েছেন, তাদের নাম আলাদা থাকে। এই টাকা মোট আয় বা তহবিলের হিসাবে যোগ হয় না — সম্পূর্ণ আলাদা তহবিল।</p>
+      <div class="flex" id="ipsMonthRow">
+        <div><label>মাস</label><select id="ipsMonth"></select></div>
+        <div><label>সাল</label><select id="ipsYear"></select></div>
+        <button class="btn" style="align-self:flex-end" onclick="loadIps()">দেখুন</button>
+      </div>
+      <div id="ipsTotals" style="margin:10px 0"></div>
+      <div id="ipsList"></div>
+    </div>
+    <div class="card hidden" id="ipsFormCard">
+      <h3>নতুন জমা (শুধু এডমিন)</h3>
+      <div class="grid2">
+        <div><label>দাতা (সদস্য)</label><select id="ipsPerson"></select></div>
+        <div><label>টাকার অংক</label><input id="ipsAmount" type="number" min="1"></div>
+        <div><label>কোন মাসের জমা</label><div class="flex"><select id="ipsFormMonth"></select><select id="ipsFormYear"></select></div></div>
+        <div><label>তারিখ</label><input id="ipsDate" type="date" min="2026-06-03"></div>
+        <div><label>মন্তব্য</label><input id="ipsNote" placeholder="যেমন: আইপিএসের জন্য"></div>
+      </div>
+      <div class="flex" style="margin-top:10px"><button class="btn" id="ipsSaveBtn" onclick="saveIps()">যোগ করুন</button></div>
+      <div id="ipsMsg"></div>
+      <p class="muted">পুরনো মাসের হিসাবও লেখা যায় — মাস ও সাল বাছাই করুন, তারিখ ০৩.০৬.২০২৬ বা তার পরের হতে হবে।</p>
     </div>
   </section>
 
@@ -238,18 +284,13 @@
     </div>
     <div class="card">
       <h3>গ্যালারি</h3>
-      <p class="muted">হোম পেজের গ্যালারিতে ছবি ও ৩০ সেকেন্ডের ভিডিও যোগ করুন। ছবি ডাটাবেজে থাকে; ভিডিওর জন্য শুধু ইউটিউব লিংক দিন (ফাইল আপলোড নয়)।</p>
-      <h4 style="margin-top:10px">ছবি যোগ করুন</h4>
-      <label>ছবি (১ MB-এর ছোট হতে হবে)</label><input id="galPhotoFile" type="file" accept="image/*">
-      <label>শিরোনাম (ঐচ্ছিক)</label><input id="galPhotoTitle" placeholder="যেমন: মসজিদের সামনে">
-      <div class="flex" style="margin-top:10px"><button class="btn" onclick="addGalleryPhoto()">ছবি যোগ করুন</button></div>
-      <div id="galPhotoMsg"></div>
-      <h4 style="margin-top:16px">ভিডিও যোগ করুন</h4>
-      <label>ইউটিউব লিংক</label><input id="galVideoUrl" placeholder="https://www.youtube.com/watch?v=...">
-      <p class="muted">৩০ সেকেন্ডের ভিডিওর YouTube লিংক দিন</p>
-      <label>শিরোনাম (ঐচ্ছিক)</label><input id="galVideoTitle" placeholder="যেমন: মাহফিলের ভিডিও">
-      <div class="flex" style="margin-top:10px"><button class="btn" onclick="addGalleryVideo()">ভিডিও যোগ করুন</button></div>
-      <div id="galVideoMsg"></div>
+      <p class="muted">হোম পেজের গ্যালারিতে ছবি ও ভিডিও একসাথে যোগ করা যায়। ভিডিও ১০ মিনিট পর্যন্ত (সরাসরি আপলোড অথবা ইউটিউব লিংক)। ছবি ও ভিডিও একই গ্যালারিতে দেখায়।</p>
+      <label>ছবি / ভিডিও ফাইল</label><input id="galFile" type="file" accept="image/*,video/*">
+      <p class="muted">ছবি ১ MB-এর ছোট হতে হবে (ডাটাবেজে থাকে); ভিডিও ১০ মিনিট পর্যন্ত, ২০০ MB-এর ছোট হতে হবে।</p>
+      <label>অথবা ইউটিউব লিংক দিন</label><input id="galYoutubeUrl" placeholder="https://www.youtube.com/watch?v=...">
+      <label>শিরোনাম (ঐচ্ছিক)</label><input id="galTitle" placeholder="যেমন: মসজিদের সামনে">
+      <div class="flex" style="margin-top:10px"><button class="btn" onclick="addGalleryItem()">গ্যালারিতে যোগ করুন</button></div>
+      <div id="galMsg"></div>
       <h4 style="margin-top:16px">গ্যালারির তালিকা</h4>
       <div id="galleryAdminList"></div>
     </div>
