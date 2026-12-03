@@ -145,7 +145,7 @@ async function main() {
   const panelSrc = appjsSrc.slice(appjsSrc.indexOf('function openDuesEdit'), appjsSrc.indexOf('function closeDuesEdit'));
   check('ইডিট প্যানেলের লেজার সারিতেও [মুছুন] আছে', panelSrc.includes('deleteDuesLedgerEntry(${r.id}, ${userId})'), '');
   check('deleteDuesLedgerEntry ফাংশন আছে (DELETE /api/ledger + তালিকা রিফ্রেশ)', appjsSrc.includes('function deleteDuesLedgerEntry') && appjsSrc.includes("api('/api/ledger/' + id, { method: 'DELETE' })") && appjsSrc.includes('loadDues()'), '');
-  check('মাসিক অংক বদলানোর ঘর আগের মতোই আছে', appjsSrc.includes('অংক বদলান') && appjsSrc.includes('function saveDuesAmount'), '');
+  check('মাসিক অংক বদলানো এডমিন প্যানেলেই আছে (চাঁদার পেজ থেকে বাদ, v1.14)', appjsSrc.includes('function savePayer') && htmlSrc.includes('id="editAmount"') && htmlSrc.includes('মাসিক অংক (৳)'), '');
 
   console.log(results.join('\n'));
   console.log(`\n${pass} passed, ${fail} failed`);
