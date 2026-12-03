@@ -6,8 +6,8 @@
 //  3. আইপিএস তহবিল — আলাদা টেবিল, মোট আয়/ব্যয়ে যোগ হয় না
 //  4. লগইন গেট — /api/last-month-এ এখন লগইন লাগে, লগইন ছাড়া হিসাব দেখা যায় না
 //  5. মডারেটর প্রোফাইলের "কিছু বদলাতে পারবেন না" লেখা বাদ (নিয়ম একই থাকে)
-//  6. গ্যালারি ভিডিও — সরাসরি আপলোড (১০ মিনিট পর্যন্ত, ২০০ MB) + ইউটিউব লিংক,
-//     ছবি ও ভিডিও এক ফর্মে (৩০ সেকেন্ডের সীমা নেই)
+//  6. গ্যালারি ভিডিও — v1.13-এ গ্যালারি পুরোপুরি তুলে দেওয়া হয়েছে (মালিকের নির্দেশ),
+//     তাই এই ফাইলের গ্যালারি পরীক্ষাগুলো বাদ দেওয়া হয়েছে।
 process.env.USE_PGMEM = 'true';
 const srv = require('./server.js');
 const fs = require('fs');
@@ -176,41 +176,12 @@ async function main() {
   const modPutMe = await req('/api/me', { method: 'PUT', body: JSON.stringify({ name: 'ভি১১০ মডারেটর', phone: '01710000111' }) }, modTok);
   check('মডারেটর নিজের প্রোফাইল বদলাতে পারে না (৪০৩)', modPutMe.status === 403, 'got ' + modPutMe.status);
 
-  // ============ 8. গ্যালারি ভিডিও সরাসরি আপলোড ============
-  const upNoTok = await reqMulti('/api/admin/gallery/upload-video', (() => { const f = new FormData(); f.append('video', new File([Buffer.from('fake')], 't.mp4', { type: 'video/mp4' })); return f; })());
-  check('টোকেন ছাড়া ভিডিও আপলোড হয় না (৪০১)', upNoTok.status === 401, 'got ' + upNoTok.status);
-  const upMember = await reqMulti('/api/admin/gallery/upload-video', (() => { const f = new FormData(); f.append('video', new File([Buffer.from('fake')], 't.mp4', { type: 'video/mp4' })); return f; })(), normalTok);
-  check('সাধারণ সদস্য ভিডিও আপলোড করতে পারে না (৪০৩)', upMember.status === 403, 'got ' + upMember.status);
-  const upNoFile = await reqMulti('/api/admin/gallery/upload-video', new FormData(), adminTok);
-  check('ফাইল না দিলে আপলোড হয় না (৪০০)', upNoFile.status === 400, 'got ' + upNoFile.status);
-  const upNotVideo = await reqMulti('/api/admin/gallery/upload-video', (() => { const f = new FormData(); f.append('video', new File([Buffer.from('hello')], 'notes.txt', { type: 'text/plain' })); return f; })(), adminTok);
-  check('ভিডিও নয় এমন ফাইল আপলোড হয় না (৪০০)', upNotVideo.status === 400, 'got ' + upNotVideo.status);
-  const vidBuf = Buffer.from('fake-video-bytes-1234567890');
-  const upOk = await reqMulti('/api/admin/gallery/upload-video', (() => { const f = new FormData(); f.append('video', new File([vidBuf], 'mohafil.mp4', { type: 'video/mp4' })); f.append('title', 'মাহফিলের ভিডিও'); return f; })(), adminTok);
-  check('ভিডিও আপলোড হয় (/uploads/ URL, video_id খালি)', upOk.status === 200 && upOk.j.item && String(upOk.j.item.video_url || '').startsWith('/uploads/videos/') && upOk.j.item.video_id === null && upOk.j.item.title === 'মাহফিলের ভিডিও', JSON.stringify(upOk.j));
-  const vidUrl = upOk.j.item && upOk.j.item.video_url;
-  const vidId = upOk.j.item && upOk.j.item.id;
-  check('আপলোড করা ভিডিও ফাইল ডিস্কে আছে', !!vidUrl && fs.existsSync(path.join(__dirname, 'public', vidUrl)), vidUrl || '');
-  const galAfterUp = await req('/api/gallery');
-  check('আপলোড করা ভিডিও গ্যালারিতে দেখায়', (galAfterUp.j.items || []).some((x) => x.id === vidId && String(x.video_url || '').startsWith('/uploads/videos/')), JSON.stringify(galAfterUp.j.items));
-  // ইউটিউব লিংকের পথও আগের মতো কাজ করে
-  const ytPost = await req('/api/admin/gallery', { method: 'POST', body: JSON.stringify({ type: 'video', title: 'ইউটিউব ভিডিও', video_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }) }, adminTok);
-  check('ইউটিউব লিংকের ভিডিও এখনো যোগ হয়', ytPost.status === 200 && ytPost.j.item && ytPost.j.item.video_id === 'dQw4w9WgXcQ', JSON.stringify(ytPost.j));
-  const ytId = ytPost.j.item && ytPost.j.item.id;
-  const delVid = await req(`/api/admin/gallery/${vidId}`, { method: 'DELETE' }, adminTok);
-  check('আপলোড করা ভিডিও মুছে ফেলা যায়', delVid.status === 200 && delVid.j.ok === true, JSON.stringify(delVid.j));
-  check('মোছার পর ভিডিও ফাইল ডিস্ক থেকেও যায়', !!vidUrl && !fs.existsSync(path.join(__dirname, 'public', vidUrl)), vidUrl || '');
-  const galAfterDel = await req('/api/gallery');
-  check('মোছার পর গ্যালারিতে আপলোড ভিডিও আর নেই, ইউটিউব ভিডিও আছে', (galAfterDel.j.items || []).some((x) => x.id === ytId) && !(galAfterDel.j.items || []).some((x) => x.id === vidId), JSON.stringify(galAfterDel.j.items));
-  await req(`/api/admin/gallery/${ytId}`, { method: 'DELETE' }, adminTok);
-
   // ============ 9. ক্লায়েন্ট ও সোর্স চেক ============
   const srvSrc = fs.readFileSync('./server.js', 'utf8');
   const htmlSrc = fs.readFileSync('./public/index.html', 'utf8');
   const appjsSrc = fs.readFileSync('./public/app.js', 'utf8');
   const cssSrc = fs.readFileSync('./public/style.css', 'utf8');
   check('সার্ভারে ips_fund টেবিল ও এন্ডপয়েন্ট আছে', srvSrc.includes('CREATE TABLE IF NOT EXISTS ips_fund') && srvSrc.includes("'/api/ips-fund'") && srvSrc.includes("'/api/admin/ips-fund'") && srvSrc.includes("'/api/admin/ips-fund/:id'"), '');
-  check('সার্ভারে গ্যালারি ভিডিও আপলোড এন্ডপয়েন্ট আছে', srvSrc.includes("'/api/admin/gallery/upload-video'") && srvSrc.includes('uploadVideo'), '');
   check('সার্ভারে /api/last-month-এ auth আছে', srvSrc.includes("app.get('/api/last-month', needDb, auth,"), '');
   check('সার্ভারে GET /api/dues-এ ledger_entries আছে', srvSrc.includes('ledger_entries') && srvSrc.includes('ledByUser'), '');
   check('প্যাডের ফাইল public/-এ আছে', fs.existsSync('./public/watermark-logo.png') && fs.existsSync('./public/pattern.svg'), '');
@@ -218,15 +189,12 @@ async function main() {
   check('চাঁদার পাতায় ডাউনলোড বোতাম + তারিখ আছে', htmlSrc.includes('চাঁদার হিসাব ডাউনলোড') && htmlSrc.includes('id="duesDlDate"') && htmlSrc.includes('id="duesEditCard"'), '');
   check('আয়-ব্যয়ের পাতায় দুই ডাউনলোড বোতাম + তারিখ আছে', htmlSrc.includes('আয়ের হিসাব ডাউনলোড') && htmlSrc.includes('ব্যয়ের হিসাব ডাউনলোড') && htmlSrc.includes('id="ledDlDate"'), '');
   check('লগইন গেটের এলিমেন্ট আছে (statsRow, loginPromptCard, payCard)', htmlSrc.includes('id="statsRow"') && htmlSrc.includes('id="loginPromptCard"') && htmlSrc.includes('id="lastMonthCard"') && htmlSrc.includes('id="recentIncomeCard"') && htmlSrc.includes('id="recentExpenseCard"') && htmlSrc.includes('id="payInfoCard"'), '');
-  check('গ্যালারি ফর্ম একটাই (ছবি+ভিডিও এক ফর্ম)', htmlSrc.includes('id="galFile"') && htmlSrc.includes('id="galYoutubeUrl"') && htmlSrc.includes('addGalleryItem') && htmlSrc.includes('গ্যালারিতে যোগ করুন') && !htmlSrc.includes('galPhotoFile') && !htmlSrc.includes('galVideoUrl'), '');
   check('ক্লায়েন্টে চাঁদা ইডিট ফাংশন আছে', appjsSrc.includes('function openDuesEdit') && appjsSrc.includes('function saveDuesEntry') && appjsSrc.includes('function saveDuesAmount') && appjsSrc.includes('function editDuesLedgerEntry') && appjsSrc.includes('function updateLedgerEntry'), '');
   check('ক্লায়েন্টে প্যাড ডাউনলোড ফাংশন আছে', appjsSrc.includes('function downloadDues') && appjsSrc.includes('function downloadLedger') && appjsSrc.includes('function openPad') && appjsSrc.includes('function padHTML') && appjsSrc.includes('watermark-logo.png') && appjsSrc.includes('pattern.svg') && appjsSrc.includes('PDF ডাউনলোড / প্রিন্ট'), '');
   check('ক্লায়েন্টে আইপিএস ফাংশন আছে', appjsSrc.includes('function loadIps') && appjsSrc.includes('function saveIps') && appjsSrc.includes('function editIps') && appjsSrc.includes('function deleteIps'), '');
   check('ক্লায়েন্টে লগইন গেট ফাংশন আছে', appjsSrc.includes('function applyGate') && appjsSrc.includes("applyGate(false)") && appjsSrc.includes("applyGate(true)"), '');
-  check('ক্লায়েন্টে ভিডিও আপলোড + ১০ মিনিট যাচাই আছে', appjsSrc.includes('function addGalleryItem') && appjsSrc.includes('function videoDuration') && appjsSrc.includes('600') && appjsSrc.includes('/api/admin/gallery/upload-video') && appjsSrc.includes('<video controls') && appjsSrc.includes('ভিডিওটি আর নেই'), '');
   check('মডারেটর প্রোফাইলের "কিছু বদলাতে পারবেন না" লেখা নেই', !appjsSrc.includes('মডারেটর হিসেবে আপনি কিছু বদলাতে পারবেন না।') && appjsSrc.includes('মডারেটর (শুধু দেখতে পারেন)'), '');
   check('এডমিন প্যানেলে চাঁদার বোতাম "সেভ করুন"', appjsSrc.includes('onclick="savePayer(${m.id},true)">সেভ করুন'), '');
-  check('গ্যালারি ভিডিওর <video> CSS আছে', cssSrc.includes('.doc video'), '');
   check('অ্যাপে কোথাও "৩০ সেকেন্ড" লেখা নেই', !srvSrc.includes('৩০ সেকেন্ড') && !htmlSrc.includes('৩০ সেকেন্ড') && !appjsSrc.includes('৩০ সেকেন্ড') && !cssSrc.includes('৩০ সেকেন্ড'), '');
 
   console.log(results.join('\n'));
