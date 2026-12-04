@@ -95,17 +95,19 @@ async function main() {
 
   // ============ 4. মডারেটরের তারিখ+সময় (v1.14) বনাম এডমিনের বদলানো যায় এমন তারিখ ============
   check('মডারেটর চেনার হেল্পার আছে (isModOnly)', appjsSrc.includes('const isModOnly = () => me && me.is_moderator && me.role !== \'super_admin\''), '');
-  check('এখনকার সময় বাংলা সংখ্যায় বানানোর হেল্পার আছে (nowTimeBn)', appjsSrc.includes('const nowTimeBn = () =>'), '');
+  // v1.15: সময় এখন ১২-ঘণ্টা ফরম্যাটে, ইংরেজি সংখ্যায় ("10:20 am") — আগের
+  // ২৪-ঘণ্টা বাংলা সংখ্যার nowTimeBn বদলে nowTime12 হয়েছে।
+  check('এখনকার সময় ১২-ঘণ্টা ফরম্যাটে বানানোর হেল্পার আছে (nowTime12)', appjsSrc.includes('const nowTime12 = () =>') && !appjsSrc.includes('nowTimeBn'), '');
   check('padHTML-এ সময়ের প্যারামিটার আছে', appjsSrc.includes('function padHTML({ title, dateISO, body, timeBn })'), '');
-  check('প্যাডে সময় থাকলে "সময়:" দেখায়', appjsSrc.includes('সময়: <b>${esc(timeBn)}</b>'), '');
+  check('প্যাডে সময় থাকলে "সময়:" দেখায়', appjsSrc.includes('সময়: ${esc(timeBn)}'), '');
   check('openPad সময়ের প্যারামিটার প্যাডে পাঠায়', appjsSrc.includes('function openPad(title, dateISO, body, timeBn)') && appjsSrc.includes('padHTML({ title, dateISO, body, timeBn })'), '');
   const dlDues = appjsSrc.slice(appjsSrc.indexOf('async function downloadDues'), appjsSrc.indexOf('async function downloadLedger'));
   check('চাঁদার ডাউনলোডে মডারেটরের তারিখ আজকেরটাই (ইনপুট থেকে নয়)', dlDues.includes("modOnly ? new Date().toISOString().slice(0, 10) : ($('duesDlDate').value"), '');
-  check('চাঁদার ডাউনলোডে মডারেটরকে এখনকার সময় দেওয়া হয়', dlDues.includes('modOnly ? nowTimeBn() : null'), '');
+  check('চাঁদার ডাউনলোডে মডারেটরকে এখনকার সময় দেওয়া হয়', dlDues.includes('modOnly ? nowTime12() : null'), '');
   check('চাঁদার ডাউনলোডে এডমিনের তারিখ ইনপুট থেকেই আসে', dlDues.includes("$('duesDlDate').value"), '');
   const dlLed = appjsSrc.slice(appjsSrc.indexOf('async function downloadLedger'), appjsSrc.indexOf('async function deleteLedger', appjsSrc.indexOf('async function downloadLedger')));
   check('আয়-ব্যয়ের ডাউনলোডে মডারেটরের তারিখ আজকেরটাই (ইনপুট থেকে নয়)', dlLed.includes("modOnly ? new Date().toISOString().slice(0, 10) : ($('ledDlDate').value"), '');
-  check('আয়-ব্যয়ের ডাউনলোডে মডারেটরকে এখনকার সময় দেওয়া হয়', dlLed.includes('modOnly ? nowTimeBn() : null'), '');
+  check('আয়-ব্যয়ের ডাউনলোডে মডারেটরকে এখনকার সময় দেওয়া হয়', dlLed.includes('modOnly ? nowTime12() : null'), '');
   check('আয়-ব্যয়ের ডাউনলোডে এডমিনের তারিখ ইনপুট থেকেই আসে', dlLed.includes("$('ledDlDate').value"), '');
 
   // ============ 5. চাঁদার পেজ থেকে নকল কন্ট্রোল বাদ (v1.14) ============

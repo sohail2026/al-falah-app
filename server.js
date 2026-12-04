@@ -1142,6 +1142,13 @@ app.get('/api/ips-fund', needDb, auth, async (req, res) => {
   const m = parseInt(req.query.month, 10), y = parseInt(req.query.year, 10);
   const month = (m >= 1 && m <= 12) ? m : now.getMonth() + 1;
   const year = (y >= 2026) ? y : now.getFullYear();
+  // v1.15: ১২ মাসের ডাউনলোডের জন্য পুরো সালের জমা একসাথে (মাসের ক্রমে)
+  if (req.query.all === '1') {
+    const rows = await q(`SELECT * FROM ips_fund WHERE year=$1 ORDER BY month ASC, entry_date ASC, id ASC`, [year]);
+    const yt = await q(`SELECT COALESCE(SUM(amount),0) s FROM ips_fund WHERE year=$1`, [year]);
+    const at = await q(`SELECT COALESCE(SUM(amount),0) s FROM ips_fund`);
+    return res.json({ month, year, entries: rows.rows, month_total: Number(yt.rows[0].s), all_total: Number(at.rows[0].s) });
+  }
   const rows = await q(`SELECT * FROM ips_fund WHERE month=$1 AND year=$2 ORDER BY entry_date DESC, id DESC`, [month, year]);
   const mt = await q(`SELECT COALESCE(SUM(amount),0) s FROM ips_fund WHERE month=$1 AND year=$2`, [month, year]);
   const at = await q(`SELECT COALESCE(SUM(amount),0) s FROM ips_fund`);
