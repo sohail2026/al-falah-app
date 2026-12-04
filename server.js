@@ -499,6 +499,23 @@ async function monthTotals(month, year) {
   return { byId, donors: [...donors.entries()].map(([name, total]) => ({ name, total })) };
 }
 
+// কোনো মাসে কোন চাঁদাদাতা পরিশোধ করেছেন (চাঁদা + লেজার আয় মিলিয়ে) — v1.16
+// চাঁদার পাতা আর ড্যাশবোর্ড — দুই জায়গাতেই এই একটাই হিসাব, যাতে আর
+// কখনো না মেলে না (আগে ড্যাশবোর্ড শুধু dues টেবিল গুনতো, তাই হোমে ২/২২
+// দেখাতো আর চাঁদার পাতায় ৮ জন পরিশোধ দেখাতো — লেজার থেকে দেওয়া টাকা
+// হোমের গোনায় আসতো না)। monthTotals-এর মতোই: dues-এ পরিশোধ হওয়া জমা
+// + ওই মাসের লেজার আয়, নাম মিলিয়ে; পরিশোধ মানে মোট >= মাসিক অংক।
+async function monthPayerPaid(month, year) {
+  const mt = await monthTotals(month, year);
+  const payers = await q(`SELECT id, monthly_amount FROM users WHERE monthly_payer=TRUE`);
+  const paid = new Set();
+  for (const p of payers.rows) {
+    const due = p.monthly_amount == null ? null : Number(p.monthly_amount);
+    if (due != null && (mt.byId.get(p.id) || 0) >= due) paid.add(p.id);
+  }
+  return { paid, byId: mt.byId, donors: mt.donors };
+}
+
 // সদস্য কি সব মাস দেখতে পারবে? (শুধু Super Admin ও মডারেটর — v1.2 থেকে কমিটি মানেই মডারেটর নয়)
 const canViewAll = (u) => u.role === 'super_admin' || u.is_moderator === true;
 // মডারেটর শুধু দেখতে পারেন — কোনো লেখা/বদল/মোছা/যাচাই করতে পারবেন না (সার্ভারেই আটকানো)
@@ -894,7 +911,9 @@ app.get('/api/dashboard', needDb, auth, async (req, res) => {
   let mi = 0, me = 0;
   tm.rows.forEach((r) => { if (r.kind === 'income') mi = Number(r.s); else me = Number(r.s); });
   const payers = await q(`SELECT COUNT(*) c FROM users WHERE monthly_payer=TRUE`);
-  const paid = await q(`SELECT COUNT(DISTINCT user_id) c FROM dues WHERE month=$1 AND year=$2 AND status='পরিশোধ'`, [m, y]);
+  // v1.16: পরিশোধের গোনা চাঁদার পাতার মতোই (চাঁদা + লেজার আয় মিলিয়ে) —
+  // একই monthPayerPaid হেল্পার, যাতে হোম আর চাঁদার পাতা আর কখনো না মেলে না।
+  const { paid: paidSet } = await monthPayerPaid(m, y);
   const coll = await q(`SELECT COALESCE(SUM(amount),0) s FROM dues WHERE month=$1 AND year=$2 AND status='পরিশোধ'`, [m, y]);
   // আয় ও ব্যয় আলাদা আলাদা তালিকা (মিশিয়ে নয়)। সদস্য: আয় শুধু চলতি মাসের (কনফার্ম হওয়া);
   // ব্যয়: যেকোনো মাসের (v1.2) — তাই সাম্প্রতিক ব্যয় সবার জন্য সব মাস থেকে।
@@ -914,7 +933,7 @@ app.get('/api/dashboard', needDb, auth, async (req, res) => {
     total_income: all ? income : mi, total_expense: all ? expense : me, balance: all ? income - expense : mi - me,
     month_income: mi, month_expense: me, month: m, year: y,
     prev_month: pm, prev_year: py, prev_month_income: prev_income, prev_month_expense: prev_expense,
-    payers_total: Number(payers.rows[0].c), payers_paid: Number(paid.rows[0].c),
+    payers_total: Number(payers.rows[0].c), payers_paid: paidSet.size,
     month_collected: Number(coll.rows[0].s),
     recent_income: recent_income.rows, recent_expense: recent_expense.rows,
   });
@@ -1039,7 +1058,7 @@ app.get('/api/dues', needDb, auth, async (req, res) => {
     const k = r.user_id || ('n:' + r.member_name);
     (byUser[k] = byUser[k] || []).push(r);
   });
-  const mt = await monthTotals(month, year);
+  const mt = await monthPayerPaid(month, year); // v1.16: ড্যাশবোর্ডের সাথে একই হিসাব
   // v1.10: এই মাসে লেজার আয় হিসেবে ঢোকা টাকা (নভেম্বর ২০২৬-এর চাঁদা শুধু
   // লেজারেই আছে, dues টেবিলে নেই) — প্রত্যেক চাঁদাদাতার নামে মিলিয়ে তার
   // লেজার এন্ট্রিগুলোও দেওয়া হয়, যাতে চাঁদার পাতা থেকেই সেগুলো ইডিট করা যায়।
@@ -1061,7 +1080,7 @@ app.get('/api/dues', needDb, auth, async (req, res) => {
     const pending = ds.filter((d) => d.status === 'যাচাই বাকি');
     const due = p.monthly_amount == null ? null : Number(p.monthly_amount);
     let status;
-    if (due != null && monthTotal >= due) status = 'পরিশোধ';
+    if (mt.paid.has(p.id)) status = 'পরিশোধ'; // v1.16: ড্যাশবোর্ডের সাথে একই সেট
     else if (monthTotal > 0) status = 'আংশিক';
     else if (pending.length) status = 'যাচাই বাকি';
     else status = 'বাকি';
