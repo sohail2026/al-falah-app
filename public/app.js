@@ -29,7 +29,7 @@ function fillMonthYear() {
     s.innerHTML = h;
   }
   const today = new Date().toISOString().slice(0, 10);
-  for (const id of ['payDate', 'adminPayDate', 'ledDate', 'docDate', 'ipsDate', 'duesDlDate', 'ledDlDate']) { const el = $(id); if (el) el.value = today; }
+  for (const id of ['payDate', 'adminPayDate', 'ledDate', 'docDate', 'ipsDate', 'duesDlDate', 'ledDlDate', 'ipsDlDate']) { const el = $(id); if (el) el.value = today; }
 }
 
 // ---------- Auth (v1.2: শুধু ফোন/Gmail + ৪ সংখ্যার PIN — OTP নেই) ----------
@@ -491,57 +491,82 @@ const BN_D = '০১২৩৪৫৬৭৮৯';
 const toBn = (s) => String(s).replace(/[0-9]/g, (d) => BN_D[+d]);
 const tkBn = (n) => '৳' + toBn(Number(n || 0).toLocaleString('en-US'));
 const dateBn = (iso) => { const [y, m, d] = String(iso || '').split('-'); return { d: toBn(d || ''), m: toBn(m || ''), y: toBn(y || '') }; };
-function padHTML({ title, dateISO, body, timeBn }) {
-  const dt = dateBn(dateISO);
-  return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><title>${esc(title)}</title><style>
+// v1.15: প্যাডের ডিজাইন অনুমোদিত ডেমোর মতো — নীতিবাক্য একেবারে উপরে
+// (ঈমান, ঐক্য, শিক্ষা বামে / সেবা, উন্নয়ন ডানে), বিসমিল্লাহ তার নিচে
+// আলাদা লাইনে, উপরের প্যাডিং ৫মিমি; টেবিল ৯pt যাতে ৩০ সারি এক পেজে
+// ধরে; সাইনের লাইনের উপরে ১০মিমি ফাঁকা জায়গা (হাতে সাইন করার জন্য)।
+// ডাউনলোডে মোটের আলাদা লাইন নেই — টেবিলের মোট সারিতেই মোট/আদায়/বাকি।
+const PAD_CSS = `
   @page { size: A4; margin: 0; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   body { font-family: "Noto Sans Bengali", sans-serif; font-size: 11pt; color: #1a1a1a; }
-  .page { position: relative; width: 210mm; height: 297mm; padding: 10mm 13mm 12mm 13mm; background-color: #f2f7ee; background-image: url("/pattern.svg"); background-repeat: repeat; overflow: hidden; }
+  .page { position: relative; width: 210mm; height: 297mm; padding: 5mm 13mm 12mm 13mm; background-color: #f2f7ee; background-image: url("/pattern.svg"); background-repeat: repeat; overflow: hidden; page-break-after: always; }
+  .page:last-of-type { page-break-after: auto; }
   .wm { position: absolute; top: 82mm; left: 30mm; width: 150mm; height: 150mm; opacity: 0.06; z-index: 0; }
   .content { position: relative; z-index: 1; }
-  .toprow { width: 100%; font-size: 10pt; margin-bottom: 3mm; }
+  .toprow { width: 100%; font-size: 10pt; margin-bottom: 2mm; }
   .toprow td { vertical-align: top; padding: 0; }
-  .toprow .c { text-align: center; font-weight: 700; }
   .toprow .r { text-align: right; }
+  .bismillah { text-align: center; font-weight: 700; font-size: 11pt; margin: 0 0 1.5mm 0; }
   .head { width: 100%; }
   .head td { vertical-align: middle; padding: 0; }
-  .head td.logo { width: 32mm; }
-  .head img.logo { width: 30mm; height: 30mm; display: block; }
+  .head td.logo { width: 26mm; }
+  .head img.logo { width: 24mm; height: 24mm; display: block; }
   .org-bn { font-family: "Noto Serif Bengali", serif; font-size: 20pt; font-weight: 700; color: #177245; line-height: 1.2; }
   .org-en { font-family: "Noto Sans", sans-serif; font-size: 12.5pt; font-weight: 700; color: #1c1c1c; margin-top: 1mm; }
   .addr { font-size: 11pt; margin-top: 1mm; }
-  .rule { border: none; border-top: 2pt solid #177245; border-bottom: 0.75pt solid #177245; height: 1.2mm; margin: 3.5mm 0 3mm 0; }
-  .daterow { text-align: right; font-size: 11pt; margin-bottom: 4mm; }
+  .rule { border: none; border-top: 2pt solid #177245; border-bottom: 0.75pt solid #177245; height: 1.2mm; margin: 2.5mm 0 2mm 0; }
+  .daterow { text-align: right; font-size: 11pt; margin-bottom: 2.5mm; }
   .dbox { display: inline-block; width: 13mm; height: 8mm; border: 0.75pt solid #333; text-align: center; line-height: 8mm; margin-left: 1mm; background: rgba(255,255,255,0.55); vertical-align: middle; }
   .dbox.y { width: 17mm; }
-  .title { text-align: center; font-family: "Noto Serif Bengali", serif; font-size: 15pt; font-weight: 700; color: #177245; margin: 2mm 0 4mm 0; }
+  .time { font-family: "Noto Sans", sans-serif; font-size: 11pt; margin-left: 4mm; vertical-align: middle; }
+  .title { text-align: center; font-family: "Noto Serif Bengali", serif; font-size: 15pt; font-weight: 700; color: #177245; margin: 1.5mm 0 3mm 0; }
   h3.sec { font-size: 12pt; color: #177245; margin: 5mm 0 1.5mm 0; border-bottom: 1pt solid #bcd8c6; padding-bottom: 1mm; }
-  table.data { width: 100%; border-collapse: collapse; font-size: 10.5pt; }
-  table.data th { background: rgba(220,234,217,0.85); color: #177245; text-align: left; padding: 2mm 2.5mm; border: 0.5pt solid #a9c6ae; }
-  table.data td { padding: 2mm 2.5mm; border: 0.5pt solid #b9cdb2; background: rgba(255,255,255,0.35); }
+  table.data { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  table.data th { background: rgba(220,234,217,0.85); color: #177245; text-align: left; padding: 1.2mm 2.5mm; border: 0.5pt solid #a9c6ae; }
+  table.data td { padding: 0.5mm 2.5mm; border: 0.5pt solid #b9cdb2; background: rgba(255,255,255,0.35); }
   td.amt, th.amt { text-align: right; white-space: nowrap; }
+  td.c, th.c { text-align: center; white-space: nowrap; }
   tr.total td { font-weight: 700; background: rgba(232,243,236,0.9); border-top: 1pt solid #177245; }
+  .paid { color: #177245; font-weight: 700; }
+  .due { color: #b3261e; }
   .muted { color: #666; }
-  .sign { width: 100%; margin-top: 14mm; font-size: 10.5pt; }
+  .sign { width: 100%; margin-top: 10mm; font-size: 10.5pt; }
   .sign td { text-align: center; vertical-align: top; padding: 0; }
   .sign .line { border-top: 0.75pt solid #333; width: 55mm; margin: 0 auto 1.5mm auto; }
   .bottomrule { position: absolute; left: 13mm; right: 13mm; bottom: 9mm; border: none; border-top: 2pt solid #177245; border-bottom: 0.75pt solid #177245; height: 1.2mm; z-index: 1; }
   .printbar { text-align: center; margin: 12px 0; }
   .printbar button { background: #0B5D2E; color: #fff; border: none; border-radius: 8px; padding: 10px 20px; font-size: 15px; cursor: pointer; font-family: inherit; }
   @media print { .printbar { display: none; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
-  </style></head><body>
-  <div class="printbar"><button onclick="window.print()">PDF ডাউনলোড / প্রিন্ট</button></div>
-  <div class="page"><img class="wm" src="/watermark-logo.png" alt=""><div class="content">
-  <table class="toprow"><tr><td>ঈমান, ঐক্য, শিক্ষা</td><td class="c">বিসমিল্লাহির রহমানির রহিম</td><td class="r">সেবা, উন্নয়ন</td></tr></table>
+  `;
+// এক পেজের প্যাড — হেডার + তারিখ + শিরোনাম + বিষয় + সাইনের জায়গা
+// (সাইন গতকালকের মতো: নাম ছাপা + খালি লাইন, হাতে সাইন — অটো সাইন নয়)।
+function padPageHTML({ title, dateISO, body, timeBn }) {
+  const dt = dateBn(dateISO);
+  return `<div class="page"><img class="wm" src="/watermark-logo.png" alt=""><div class="content">
+  <table class="toprow"><tr><td>ঈমান, ঐক্য, শিক্ষা</td><td class="r">সেবা, উন্নয়ন</td></tr></table>
+  <div class="bismillah">বিসমিল্লাহির রহমানির রহিম</div>
   <table class="head"><tr><td class="logo"><img class="logo" src="/logo.png" alt="লোগো"></td><td><div class="org-bn">আল-ফালাহ ইসলামী সমাজ উন্নয়ন পরিষদ</div><div class="org-en">Al-Falah Islamic Social Development Council</div><div class="addr">দিউপাড়া পূর্বপাড়া, পূর্বধলা, নেত্রকোণা।</div></td></tr></table>
   <hr class="rule">
-  <div class="daterow">তারিখ: <span class="dbox">${dt.d}</span><span class="dbox">${dt.m}</span><span class="dbox y">${dt.y}</span>${timeBn ? ` &nbsp; সময়: <b>${esc(timeBn)}</b>` : ''}</div>
+  <div class="daterow">তারিখ: <span class="dbox">${dt.d}</span><span class="dbox">${dt.m}</span><span class="dbox y">${dt.y}</span>${timeBn ? `<span class="time">সময়: ${esc(timeBn)}</span>` : ''}</div>
   <div class="title">${esc(title)}</div>
   ${body}
   <table class="sign"><tr><td><div class="line"></div>তাহসান আহমেদ সোহেল<br><span class="muted">সভাপতি</span></td><td><div class="line"></div>হারুন মিয়া<br><span class="muted">কোষাধ্যক্ষ</span></td></tr></table>
-  </div><hr class="bottomrule"></div></body></html>`;
+  </div><hr class="bottomrule"></div>`;
+}
+function padHTML({ title, dateISO, body, timeBn }) {
+  return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><title>${esc(title)}</title><style>${PAD_CSS}</style></head><body>
+  <div class="printbar"><button onclick="window.print()">PDF ডাউনলোড / প্রিন্ট</button></div>
+  ${padPageHTML({ title, dateISO, body, timeBn })}</body></html>`;
+}
+function openPadPages(title, dateISO, bodies, timeBn) {
+  const w = window.open('', '_blank');
+  if (!w) return alert('পপ-আপ বন্ধ আছে — ব্রাউজার থেকে পপ-আপ চালু করুন।');
+  w.document.write(`<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><title>${esc(title)}</title><style>${PAD_CSS}</style></head><body>
+  <div class="printbar"><button onclick="window.print()">PDF ডাউনলোড / প্রিন্ট</button></div>
+  ${bodies.map((body) => padPageHTML({ title, dateISO, body, timeBn })).join('')}</body></html>`);
+  w.document.close();
 }
 function openPad(title, dateISO, body, timeBn) {
   const w = window.open('', '_blank');
@@ -551,19 +576,38 @@ function openPad(title, dateISO, body, timeBn) {
 }
 // মডারেটরের ডাউনলোডে প্যাডের তারিখ বদলানো যায় না — ডাউনলোডের সময়ের
 // তারিখ ও সময় অটো লেখা থাকে (v1.14); এডমিনের ক্ষেত্রে তারিখ বদলানো যায়।
-const nowTimeBn = () => { const n = new Date(); return toBn(String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0')); };
+// v1.15: সময় ১২-ঘণ্টা ফরম্যাটে, ইংরেজি সংখ্যায় (যেমন "10:20 am") —
+// ডাউনলোডের মুহূর্তের লাইভ সময়; "10:20 am" শুধু ফরম্যাটের উদাহরণ,
+// নির্দিষ্ট সময় নয় (আগে ২৪-ঘণ্টা বাংলা সংখ্যায় ছিল)।
+const nowTime12 = () => { const n = new Date(); let h = n.getHours(); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return h + ':' + String(n.getMinutes()).padStart(2, '0') + ' ' + ap; };
 const isModOnly = () => me && me.is_moderator && me.role !== 'super_admin';
+// v1.15: প্যাড ডাউনলোডে প্রতি পেজে ৩০ লাইন; প্রতি পেজের নিচে সাইনের
+// জায়গা থাকে (padPageHTML-এ), তাই লম্বা তালিকা পেজে ভাগ হয়।
+const PAD_PER_PAGE = 30;
+const chunkRows = (rows, n = PAD_PER_PAGE) => { const out = []; for (let i = 0; i < rows.length; i += n) out.push(rows.slice(i, i + n)); return out.length ? out : [[]]; };
 async function downloadDues() {
   if (!lastDues) return alert('আগে চাঁদার তালিকা দেখুন।');
   const m = lastDues.month, y = lastDues.year;
   const modOnly = isModOnly();
   const dateISO = modOnly ? new Date().toISOString().slice(0, 10) : ($('duesDlDate').value || new Date().toISOString().slice(0, 10));
-  const rows = lastDues.payers.map((p) => `<tr><td>${esc(p.name)}</td><td class="amt">${p.monthly_amount == null ? '—' : tkBn(p.monthly_amount)}</td><td class="amt">${tkBn(p.month_total)}</td><td>${esc(p.status)}</td></tr>`).join('');
-  const donors = (lastDues.donors || []).map((d) => `<tr><td>${esc(d.name)}</td><td class="amt">${tkBn(d.total)}</td></tr>`).join('');
   const total = lastDues.payers.reduce((s, p) => s + Number(p.month_total || 0), 0);
-  const body = `<h3 class="sec">মাসিক চাঁদা</h3><table class="data"><tr><th>সদস্য</th><th class="amt">মাসিক অংক</th><th class="amt">এই মাসে দিয়েছেন</th><th>অবস্থা</th></tr>${rows}<tr class="total"><td colspan="2">মোট</td><td class="amt">${tkBn(total)}</td><td></td></tr></table>` +
-    (donors ? `<h3 class="sec">অন্যান্য দাতা (এই মাসে)</h3><table class="data"><tr><th>নাম</th><th class="amt">টাকা</th></tr>${donors}</table>` : '');
-  openPad('মাসিক চাঁদার হিসাব — ' + MONTHS[m - 1] + ' ' + toBn(y), dateISO, body, modOnly ? nowTimeBn() : null);
+  const monthlyTotal = lastDues.payers.reduce((s, p) => s + Number(p.monthly_amount || 0), 0);
+  const dueTotal = monthlyTotal - total;
+  const chunks = chunkRows(lastDues.payers);
+  const bodies = chunks.map((page, pi) => {
+    const start = pi * PAD_PER_PAGE;
+    const rows = page.map((p, i) => `<tr><td class="c">${toBn(start + i + 1)}</td><td>${esc(p.name)}</td><td class="amt">${p.monthly_amount == null ? '—' : tkBn(p.monthly_amount)}</td><td class="amt">${tkBn(p.month_total)}</td><td class="c ${p.status === 'পরিশোধ' ? 'paid' : 'due'}">${esc(p.status)}</td></tr>`).join('');
+    const isLast = pi === chunks.length - 1;
+    return `<h3 class="sec">মাসিক চাঁদা</h3><table class="data"><tr><th class="c">ক্রমিক</th><th>সদস্য</th><th class="amt">মাসিক অংক</th><th class="amt">এই মাসে দিয়েছেন</th><th class="c">অবস্থা</th></tr>${rows}${isLast ? `<tr class="total"><td colspan="2">মোট (${toBn(lastDues.payers.length)} জন চাঁদাদাতা)</td><td class="amt">${tkBn(monthlyTotal)}</td><td class="amt">${tkBn(total)}</td><td class="c">বাকি ${tkBn(dueTotal)}</td></tr>` : ''}</table>`;
+  });
+  // অন্যান্য দাতা — শেষ পেজের পরে আলাদা পেজে (বেশি হলে ৩০ করে ভাগ)
+  const donors = lastDues.donors || [];
+  if (donors.length) {
+    chunkRows(donors).forEach((page) => {
+      bodies.push(`<h3 class="sec">অন্যান্য দাতা (এই মাসে)</h3><table class="data"><tr><th>নাম</th><th class="amt">টাকা</th></tr>${page.map((d) => `<tr><td>${esc(d.name)}</td><td class="amt">${tkBn(d.total)}</td></tr>`).join('')}</table>`);
+    });
+  }
+  openPadPages('মাসিক চাঁদার হিসাব — ' + MONTHS[m - 1] + ' ' + toBn(y), dateISO, bodies, modOnly ? nowTime12() : null);
 }
 async function downloadLedger(kind) {
   const m = $('ledMonth').value, y = $('ledYear').value;
@@ -574,10 +618,49 @@ async function downloadLedger(kind) {
     const rows = j.ledger.filter((r) => r.kind === kind);
     const total = rows.reduce((s, r) => s + Number(r.amount), 0);
     const isInc = kind === 'income';
-    const body = `<h3 class="sec">${isInc ? 'আয়' : 'ব্যয়'}</h3><table class="data"><tr><th>তারিখ</th><th>খাত</th><th>নাম</th><th class="amt">টাকা</th></tr>` +
-      (rows.length ? rows.map((r) => `<tr><td>${toBn(String(r.entry_date).slice(0, 10))}</td><td>${esc(r.category)}</td><td>${esc(r.person_name || '—')}</td><td class="amt">${tkBn(r.amount)}</td></tr>`).join('') : `<tr><td colspan="4" class="muted">এই মাসে কোনো ${isInc ? 'আয়' : 'ব্যয়'} নেই</td></tr>`) +
-      `<tr class="total"><td colspan="3">মোট ${isInc ? 'আয়' : 'ব্যয়'}</td><td class="amt">${tkBn(total)}</td></tr></table>`;
-    openPad(`${isInc ? 'আয়ের হিসাব' : 'ব্যয়ের হিসাব'} — ${MONTHS[Number(m) - 1]} ${toBn(y)}`, dateISO, body, modOnly ? nowTimeBn() : null);
+    const chunks = chunkRows(rows);
+    const bodies = chunks.map((page, pi) => {
+      const isLast = pi === chunks.length - 1;
+      return `<h3 class="sec">${isInc ? 'আয়' : 'ব্যয়'}</h3><table class="data"><tr><th>তারিখ</th><th>খাত</th><th>নাম</th><th class="amt">টাকা</th></tr>` +
+        (page.length ? page.map((r) => `<tr><td>${toBn(String(r.entry_date).slice(0, 10))}</td><td>${esc(r.category)}</td><td>${esc(r.person_name || '—')}</td><td class="amt">${tkBn(r.amount)}</td></tr>`).join('') : `<tr><td colspan="4" class="muted">এই মাসে কোনো ${isInc ? 'আয়' : 'ব্যয়'} নেই</td></tr>`) +
+        (isLast ? `<tr class="total"><td colspan="3">মোট ${isInc ? 'আয়' : 'ব্যয়'}</td><td class="amt">${tkBn(total)}</td></tr>` : '') + `</table>`;
+    });
+    openPadPages(`${isInc ? 'আয়ের হিসাব' : 'ব্যয়ের হিসাব'} — ${MONTHS[Number(m) - 1]} ${toBn(y)}`, dateISO, bodies, modOnly ? nowTime12() : null);
+  } catch (e) { alert(e.message); }
+}
+// ---------- আইপিএস তহবিল ডাউনলোড (v1.15) ----------
+// ১ মাস বা সব ১২ মাস বেছে নেওয়া যায়; কে কবে কত দিয়েছে তার তালিকা
+// প্যাডে আসে (প্রতি পেজে ৩০ লাইন, প্রতি পেজের নিচে সাইনের জায়গা)।
+// ডাউনলোডের নিয়ম অন্য ডাউনলোডের মতোই — সদস্য পারবে না, মডারেটর
+// পারবে (তারিখ আজকের + লাইভ সময়), এডমিন তারিখ বদলাতে পারবে।
+async function downloadIps() {
+  const scope = $('ipsDlScope').value; // 'month' | 'year'
+  const m = Number($('ipsMonth').value), y = Number($('ipsYear').value);
+  const modOnly = isModOnly();
+  const dateISO = modOnly ? new Date().toISOString().slice(0, 10) : ($('ipsDlDate').value || new Date().toISOString().slice(0, 10));
+  try {
+    const j = scope === 'year'
+      ? await api(`/api/ips-fund?year=${y}&all=1`)
+      : await api(`/api/ips-fund?month=${m}&year=${y}`);
+    const rows = j.entries || [];
+    const total = rows.reduce((s, r) => s + Number(r.amount), 0);
+    const cols = scope === 'year' ? 5 : 4;
+    const chunks = chunkRows(rows);
+    const bodies = chunks.map((page, pi) => {
+      const isLast = pi === chunks.length - 1;
+      const head = scope === 'year'
+        ? `<tr><th>মাস</th><th>তারিখ</th><th>নাম</th><th>মন্তব্য</th><th class="amt">টাকা</th></tr>`
+        : `<tr><th>তারিখ</th><th>নাম</th><th>মন্তব্য</th><th class="amt">টাকা</th></tr>`;
+      const body = page.length ? page.map((r) => scope === 'year'
+        ? `<tr><td>${esc(MONTHS[Number(r.month) - 1])}</td><td>${toBn(String(r.entry_date).slice(0, 10))}</td><td>${esc(r.person_name)}</td><td>${esc(r.note || '—')}</td><td class="amt">${tkBn(r.amount)}</td></tr>`
+        : `<tr><td>${toBn(String(r.entry_date).slice(0, 10))}</td><td>${esc(r.person_name)}</td><td>${esc(r.note || '—')}</td><td class="amt">${tkBn(r.amount)}</td></tr>`).join('')
+        : `<tr><td colspan="${cols}" class="muted">কোনো জমা নেই</td></tr>`;
+      return `<h3 class="sec">আইপিএস তহবিল</h3><table class="data">${head}${body}${isLast ? `<tr class="total"><td colspan="${cols - 1}">মোট</td><td class="amt">${tkBn(total)}</td></tr>` : ''}</table>`;
+    });
+    const title = scope === 'year'
+      ? `আইপিএস তহবিল — ${toBn(y)} (১২ মাস)`
+      : `আইপিএস তহবিল — ${MONTHS[m - 1]} ${toBn(y)}`;
+    openPadPages(title, dateISO, bodies, modOnly ? nowTime12() : null);
   } catch (e) { alert(e.message); }
 }
 async function deleteLedger(id) { if (!confirm('এই এন্ট্রি মুছে ফেলবেন?')) return; try { await api('/api/ledger/' + id, { method: 'DELETE' }); loadLedger(); loadDashboard(); } catch (e) { alert(e.message); } }
@@ -616,7 +699,13 @@ async function loadIps() {
   try {
     const j = await api(`/api/ips-fund?month=${m}&year=${y}`);
     const isAdmin = me && me.role === 'super_admin';
+    const isMod = me && me.is_moderator;
     $('ipsFormCard').classList.toggle('hidden', !isAdmin);
+    // v1.15: আইপিএস ডাউনলোড শুধু এডমিন+মডারেটর দেখতে পারেন; প্যাডের
+    // তারিখ বদলানোর ঘর শুধু এডমিনের — মডারেটরের ডাউনলোডে আজকের
+    // তারিখ + লাইভ সময় ("10:20 am" ফরম্যাটে) অটো আসে
+    $('ipsDlRow').classList.toggle('hidden', !(isAdmin || isMod));
+    $('ipsDlDateWrap').classList.toggle('hidden', !isAdmin);
     $('ipsTotals').innerHTML = `<b>এই মাসে: ${tk(j.month_total)}</b> &nbsp; <b>সব মিলিয়ে: ${tk(j.all_total)}</b>`;
     $('ipsList').innerHTML = j.entries.length ? '<table><tr><th>নাম</th><th>তারিখ</th><th>মন্তব্য</th><th>টাকা</th><th></th></tr>' +
       j.entries.map((r) => `<tr><td><b>${esc(r.person_name)}</b></td><td>${esc(String(r.entry_date).slice(0, 10))}</td><td>${esc(r.note || '—')}</td><td>${tk(r.amount)}</td><td>${isAdmin ? `<button class="btn sm" onclick="editIps(${r.id})">ইডিট</button> <button class="btn sm danger" onclick="deleteIps(${r.id})">মুছুন</button>` : ''}</td></tr>`).join('') + '</table>'

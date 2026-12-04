@@ -193,6 +193,11 @@
         <div><label>সাল</label><select id="ipsYear"></select></div>
         <button class="btn" style="align-self:flex-end" onclick="loadIps()">দেখুন</button>
       </div>
+      <div class="flex hidden" id="ipsDlRow" style="margin:8px 0">
+        <button class="btn" onclick="downloadIps()">আইপিএস তহবিল ডাউনলোড</button>
+        <div><label>কোন হিসাব</label><select id="ipsDlScope"><option value="month">এই মাস</option><option value="year">সব ১২ মাস</option></select></div>
+        <div id="ipsDlDateWrap"><label>প্যাডের তারিখ</label><input id="ipsDlDate" type="date"></div>
+      </div>
       <div id="ipsTotals" style="margin:10px 0"></div>
       <div id="ipsList"></div>
     </div>
