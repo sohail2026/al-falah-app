@@ -5,12 +5,13 @@
 // কারণ: ড্যাশবোর্ড শুধু dues টেবিলের পরিশোধ সারি গুনতো, আর চাঁদার পাতা
 // চাঁদা + লেজার আয় মিলিয়ে গুনতো। লেজার থেকে দেওয়া টাকা (এমদাদুল ও
 // হারুনের ডিসেম্বরের জমা, আর ০৪/১২/২০২৬-এর ৫টি নতুন জমা) হোমের গোনায়
-// আসতো না। ঠিক করা হয়েছে — এখন দুই জায়গাতেই একটাই হেল্পার
-// (monthPayerPaid) ব্যবহার করে: চাঁদা + লেজার আয় মিলিয়ে, মাসিক অংক
-// পুরো হলে পরিশোধ।
-// পরীক্ষা: dues টেবিলে দেওয়া, লেজারে দেওয়া, দুটো মিলিয়ে দেওয়া,
-// আংশিক জমা (অংকের কম → পরিশোধ নয়), কিছু না দেওয়া, যাচাই বাকি জমা —
-// সব ক্ষেত্রেই হোমের গোনা আর চাঁদার পাতার গোনা এক হতে হবে।
+// আসতো না।
+// *** v1.17-এর সংশোধন (২০২৬-১২-০৪): v1.16-এর "হোম = চাঁদার পাতা
+// (চাঁদা + লেজার)" ধারণাটাই ভুল ছিল — মালিকের দুই ধাপের হিসাবে হোমের
+// গোনা ফাইনাল আয়ের (লেজার) ধাপটাই গুনে। তাই এই ফাইলের "হোমের গোনা =
+// চাঁদার পাতার গোনা" দাবিগুলো v1.17-এ বদলে দেওয়া হয়েছে: হোমের গোনা =
+// ফাইনাল লেজারের গোনা; চাঁদার পাতার গোনা তার চেয়ে বেশি হতে পারে
+// (dues-শুধু জমা, বা ফাইনালে অর্ধেক লেখা জমা)। বিস্তারিত test-v117.js-এ।
 process.env.USE_PGMEM = 'true';
 const srv = require('./server.js');
 const fs = require('fs');
@@ -56,12 +57,26 @@ async function main() {
   check('Sohel Super Admin', sohel.user.role === 'super_admin', JSON.stringify(sohel.user));
   const adminTok = sohel.token;
 
-  // হোম আর চাঁদার পাতার গোনা মেলানোর হেল্পার
+  // শুরুর অবস্থা — সিডে এই মাসে কেউ পরিশোধ নয় (হোমের বেসলাইন)
+  const baseDash = await req('/api/dashboard', {}, adminTok);
+  const basePaid0 = baseDash.j.payers_paid;
+  const baseTotal0 = baseDash.j.payers_total;
+  check('শুরুতে হোমে এই মাসে কেউ পরিশোধ নয়', basePaid0 === 0, 'got ' + basePaid0);
+
+  // হোম আর ফাইনাল লেজারের গোনা মেলানোর হেল্পার (v1.17: হোম ফাইনাল
+  // আয়ের ধাপটাই গুনে — চাঁদার পাতার গোনা তার চেয়ে বেশি হতে পারে)
   async function agreement(label) {
     const d = await req('/api/dashboard', {}, adminTok);
     const dues = await req(`/api/dues?month=${M}&year=${Y}`, {}, adminTok);
-    const paidOnPage = (dues.j.payers || []).filter((p) => p.status === 'পরিশোধ').length;
-    check(`${label}: হোমের পরিশোধ = চাঁদার পাতার পরিশোধ`, d.j.payers_paid === paidOnPage, `home ${d.j.payers_paid} vs page ${paidOnPage}`);
+    const led = await req(`/api/ledger?kind=income&month=${M}&year=${Y}`, {}, adminTok);
+    const sums = {};
+    for (const r of (led.j.ledger || [])) {
+      if (!r.person_name) continue;
+      sums[r.person_name] = (sums[r.person_name] || 0) + Number(r.amount);
+    }
+    const testPeople = [['ভি১১৬ ক', 100], ['ভি১১৬ খ', 100], ['ভি১১৬ গ', 200], ['ভি১১৬ ঘ', 100], ['ভি১১৬ ঙ', 100], ['ভি১১৬ চ', 100]];
+    const ledgerPaid = testPeople.filter(([name, amt]) => (sums[name] || 0) >= amt).length;
+    check(`${label}: হোমের পরিশোধ = ফাইনাল লেজারের পরিশোধ`, d.j.payers_paid === basePaid0 + ledgerPaid, `home ${d.j.payers_paid} vs ledger ${basePaid0 + ledgerPaid}`);
     check(`${label}: হোমের মোট = চাঁদার পাতার চাঁদাদাতা`, d.j.payers_total === (dues.j.payers || []).length, `home ${d.j.payers_total} vs page ${(dues.j.payers || []).length}`);
     return { d, dues };
   }
@@ -69,11 +84,10 @@ async function main() {
     return (dues.j.payers || []).find((p) => p.user_id === id);
   }
 
-  // 2. শুরুর অবস্থা — দুই জায়গার গোনা মেলে (সিডে এই মাসে কেউ পরিশোধ নয়)
+  // 2. শুরুর অবস্থা — হোমের গোনা ফাইনাল লেজারের গোনার সমান
   const base = await agreement('শুরুতে');
   const basePaid = base.d.j.payers_paid;
   const baseTotal = base.d.j.payers_total;
-  check('শুরুতে এই মাসে কেউ পরিশোধ নয়', basePaid === 0, 'got ' + basePaid);
 
   // 3. ৬ জন নতুন চাঁদাদাতা (লাইভের ৮/২২ কেসের ছোট নমুনা)
   const people = [
@@ -114,9 +128,9 @@ async function main() {
   const payF = await req('/api/dues/pay', { method: 'POST', body: JSON.stringify({ user_id: ids['ভি১১৬ চ'], month: M, year: Y, amount: 100, method: 'হাতে ক্যাশ', trxid: '', entry_date: DATE_IN_MONTH }) }, toks['ভি১১৬ চ']);
   check('চ: নিজে জমা দিলে যাচাই বাকি হয়', payF.status === 200 && payF.j.payment && payF.j.payment.status === 'যাচাই বাকি', JSON.stringify(payF.j));
 
-  // 5. জমার পর — হোম আর চাঁদার পাতা একমত (৩ জন পরিশোধ: ক, খ, গ)
+  // 5. জমার পর — হোমে শুধু ফাইনাল আয়ের ১ জন (খ); চাঁদার পাতায় ৩ জন (ক, খ, গ)
   const after = await agreement('জমার পর');
-  check('জমার পর হোমে পরিশোধ ৩ বেড়েছে (ক, খ, গ)', after.d.j.payers_paid === basePaid + 3, `got ${after.d.j.payers_paid}, base ${basePaid}`);
+  check('জমার পর হোমে পরিশোধ ১ বেড়েছে (খ — শুধু ফাইনাল আয়)', after.d.j.payers_paid === basePaid + 1, `got ${after.d.j.payers_paid}, base ${basePaid}`);
   check('জমার পর হোমে মোট ৬ বেড়েছে', after.d.j.payers_total === baseTotal + 6, `got ${after.d.j.payers_total}, base ${baseTotal}`);
   const pa = payerFrom(after.dues, ids['ভি১১৬ ক']);
   const pb = payerFrom(after.dues, ids['ভি১১৬ খ']);
@@ -138,7 +152,7 @@ async function main() {
   const pePrev = payerFrom(prevDues, ids['ভি১১৬ ঙ']);
   check('ঙ: আগের মাসের পাতায় পরিশোধ', !!pePrev && pePrev.status === 'পরিশোধ' && Number(pePrev.month_total) === 100, JSON.stringify(pePrev && { s: pePrev.status, mt: pePrev.month_total }));
   const afterPrev = await agreement('আগের মাসের জমার পরেও');
-  check('আগের মাসের জমায় চলতি মাসের হোমের গোনা বদলায় না', afterPrev.d.j.payers_paid === basePaid + 3, `got ${afterPrev.d.j.payers_paid}`);
+  check('আগের মাসের জমায় চলতি মাসের হোমের গোনা বদলায় না', afterPrev.d.j.payers_paid === basePaid + 1, `got ${afterPrev.d.j.payers_paid}`);
   const peNow = payerFrom(afterPrev.dues, ids['ভি১১৬ ঙ']);
   check('ঙ: চলতি মাসের পাতায় এখনো বাকি', !!peNow && peNow.status === 'বাকি', JSON.stringify(peNow && peNow.status));
 
@@ -147,8 +161,9 @@ async function main() {
   check('monthPayerPaid হেল্পার আছে', srvSrc.includes('async function monthPayerPaid(month, year)'), '');
   check('হেল্পার চাঁদা + লেজার মিলিয়ে হিসাব করে (monthTotals ব্যবহার)', srvSrc.slice(srvSrc.indexOf('async function monthPayerPaid')).includes('const mt = await monthTotals(month, year);'), '');
   check('হেল্পার মাসিক অংক পুরো হলে পরিশোধ ধরে', srvSrc.slice(srvSrc.indexOf('async function monthPayerPaid')).includes('>= due) paid.add(p.id)'), '');
-  const dashFn = srvSrc.slice(srvSrc.indexOf("app.get('/api/dashboard'"), srvSrc.indexOf("app.get('/api/dashboard'") + 2500);
-  check('ড্যাশবোর্ড monthPayerPaid ব্যবহার করে', dashFn.includes('await monthPayerPaid(m, y)'), '');
+  const dashFn = srvSrc.slice(srvSrc.indexOf("app.get('/api/dashboard'"), srvSrc.indexOf("app.get('/api/dashboard'") + 4000);
+  check('ড্যাশবোর্ড monthPayerPaidFinal ব্যবহার করে (v1.17: ফাইনাল আয়ের ধাপ)', dashFn.includes('await monthPayerPaidFinal(m, y)'), '');
+  check('ড্যাশবোর্ড আর চাঁদা+লেজার মিলিয়ে গুনে না', !dashFn.includes('await monthPayerPaid(m, y)'), '');
   check('ড্যাশবোর্ড paid সেটের আকার দেখায়', dashFn.includes('payers_paid: paidSet.size'), '');
   check('ড্যাশবোর্ডে পুরনো dues-শুধু গোনা আর নেই', !srvSrc.includes("COUNT(DISTINCT user_id) c FROM dues"), '');
   const duesFn = srvSrc.slice(srvSrc.indexOf("app.get('/api/dues'"), srvSrc.indexOf("app.get('/api/dues'") + 3500);

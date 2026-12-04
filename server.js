@@ -500,11 +500,10 @@ async function monthTotals(month, year) {
 }
 
 // কোনো মাসে কোন চাঁদাদাতা পরিশোধ করেছেন (চাঁদা + লেজার আয় মিলিয়ে) — v1.16
-// চাঁদার পাতা আর ড্যাশবোর্ড — দুই জায়গাতেই এই একটাই হিসাব, যাতে আর
-// কখনো না মেলে না (আগে ড্যাশবোর্ড শুধু dues টেবিল গুনতো, তাই হোমে ২/২২
-// দেখাতো আর চাঁদার পাতায় ৮ জন পরিশোধ দেখাতো — লেজার থেকে দেওয়া টাকা
-// হোমের গোনায় আসতো না)। monthTotals-এর মতোই: dues-এ পরিশোধ হওয়া জমা
-// + ওই মাসের লেজার আয়, নাম মিলিয়ে; পরিশোধ মানে মোট >= মাসিক অংক।
+// চাঁদার পাতার হিসাব এটাই (v1.17 থেকে ড্যাশবোর্ড আর এটা ব্যবহার করে না —
+// ড্যাশবোর্ড ফাইনাল আয়ের ধাপটাই গুনে, monthPayerPaidFinal)। monthTotals-এর
+// মতোই: dues-এ পরিশোধ হওয়া জমা + ওই মাসের লেজার আয়, নাম মিলিয়ে;
+// পরিশোধ মানে মোট >= মাসিক অংক।
 async function monthPayerPaid(month, year) {
   const mt = await monthTotals(month, year);
   const payers = await q(`SELECT id, monthly_amount FROM users WHERE monthly_payer=TRUE`);
@@ -514,6 +513,35 @@ async function monthPayerPaid(month, year) {
     if (due != null && (mt.byId.get(p.id) || 0) >= due) paid.add(p.id);
   }
   return { paid, byId: mt.byId, donors: mt.donors };
+}
+
+// কোনো মাসে কোন চাঁদাদাতার চাঁদা ফাইনাল আয়ে (লেজারে) লেখা হয়েছে — v1.17
+// মালিকের দুই ধাপের হিসাব: প্রথমে কেউ টাকা দিলে এডমিন যাচাই করে চাঁদার
+// হিসাবে (dues টেবিল) লেখে, পরে আবার যাচাই করে ফাইনাল আয়ের লেজারে চাঁদা
+// উল্লেখ করে লেখে। হোমের "এই মাসে চাঁদা (পরিশোধ / মোট)" এই ফাইনাল ধাপটাই
+// গুনে — ফাইনাল আয়ে যাদের চাঁদা লেখা হয়েছে (ডিসেম্বরে ৮ জন), তারাই গোনায়
+// আসে। dues টেবিলে শুধু লেখা থাকলে (যেমন সভাপতির নিজের ডিসেম্বরের ৳৫০০,
+// ফাইনাল আয়ে এখনো লেখা হয়নি) হোমের গোনায় আসে না। চাঁদার পাতা আগের
+// মতোই চাঁদা + লেজার মিলিয়ে গুনে (monthPayerPaid), তাই সেখানে ৯ জন
+// পরিশোধ দেখায়। monthTotals-এর লেজার অংশটুকুই: ওই মাসের লেজার আয়, নাম
+// মিলিয়ে; পরিশোধ মানে লেজারের মোট >= মাসিক অংক।
+async function monthPayerPaidFinal(month, year) {
+  const led = await q(`SELECT person_name, COALESCE(SUM(amount),0) s FROM ledger WHERE kind='income' AND month=$1 AND year=$2 GROUP BY person_name`, [month, year]);
+  const users = await q(`SELECT id, name FROM users`);
+  const byName = new Map(users.rows.map((u) => [u.name, u.id]));
+  const byId = new Map();
+  for (const r of led.rows) {
+    if (!r.person_name || NON_PERSON_ENTRIES.has(r.person_name)) continue;
+    const id = byName.get(DONOR_MAP[r.person_name] || r.person_name);
+    if (id) byId.set(id, (byId.get(id) || 0) + Number(r.s));
+  }
+  const payers = await q(`SELECT id, monthly_amount FROM users WHERE monthly_payer=TRUE`);
+  const paid = new Set();
+  for (const p of payers.rows) {
+    const due = p.monthly_amount == null ? null : Number(p.monthly_amount);
+    if (due != null && (byId.get(p.id) || 0) >= due) paid.add(p.id);
+  }
+  return { paid, byId };
 }
 
 // সদস্য কি সব মাস দেখতে পারবে? (শুধু Super Admin ও মডারেটর — v1.2 থেকে কমিটি মানেই মডারেটর নয়)
@@ -911,9 +939,13 @@ app.get('/api/dashboard', needDb, auth, async (req, res) => {
   let mi = 0, me = 0;
   tm.rows.forEach((r) => { if (r.kind === 'income') mi = Number(r.s); else me = Number(r.s); });
   const payers = await q(`SELECT COUNT(*) c FROM users WHERE monthly_payer=TRUE`);
-  // v1.16: পরিশোধের গোনা চাঁদার পাতার মতোই (চাঁদা + লেজার আয় মিলিয়ে) —
-  // একই monthPayerPaid হেল্পার, যাতে হোম আর চাঁদার পাতা আর কখনো না মেলে না।
-  const { paid: paidSet } = await monthPayerPaid(m, y);
+  // v1.17: হোমের গোনা ফাইনাল আয়ের ধাপটাই গুনে (শুধু লেজার) — চাঁদার হিসাবে
+  // লেখা থাকলেই নয়, ফাইনাল আয়ের লেজারে চাঁদা লেখা হলেই পরিশোধ। একই
+  // monthPayerPaidFinal হেল্পার, যাতে হোম আর ফাইনাল আয়ের হিসাব আর
+  // কখনো না মেলে না (v1.16-এর চাঁদা + লেজার মিলিয়ে গোনা ভুল ছিল —
+  // ফাইনাল আয়ে এখনো না লেখা টাকাও হোমে ৯ জন দেখাতো, অ্যাডমিন প্যানেলের
+  // হিসাবে ৮ জন)।
+  const { paid: paidSet } = await monthPayerPaidFinal(m, y);
   const coll = await q(`SELECT COALESCE(SUM(amount),0) s FROM dues WHERE month=$1 AND year=$2 AND status='পরিশোধ'`, [m, y]);
   // আয় ও ব্যয় আলাদা আলাদা তালিকা (মিশিয়ে নয়)। সদস্য: আয় শুধু চলতি মাসের (কনফার্ম হওয়া);
   // ব্যয়: যেকোনো মাসের (v1.2) — তাই সাম্প্রতিক ব্যয় সবার জন্য সব মাস থেকে।
@@ -1058,7 +1090,7 @@ app.get('/api/dues', needDb, auth, async (req, res) => {
     const k = r.user_id || ('n:' + r.member_name);
     (byUser[k] = byUser[k] || []).push(r);
   });
-  const mt = await monthPayerPaid(month, year); // v1.16: ড্যাশবোর্ডের সাথে একই হিসাব
+  const mt = await monthPayerPaid(month, year); // v1.17: চাঁদার পাতা আগের মতোই চাঁদা + লেজার মিলিয়ে গুনে — ড্যাশবোর্ড এখন ফাইনাল আয়ের ধাপটাই গুনে (monthPayerPaidFinal)
   // v1.10: এই মাসে লেজার আয় হিসেবে ঢোকা টাকা (নভেম্বর ২০২৬-এর চাঁদা শুধু
   // লেজারেই আছে, dues টেবিলে নেই) — প্রত্যেক চাঁদাদাতার নামে মিলিয়ে তার
   // লেজার এন্ট্রিগুলোও দেওয়া হয়, যাতে চাঁদার পাতা থেকেই সেগুলো ইডিট করা যায়।
